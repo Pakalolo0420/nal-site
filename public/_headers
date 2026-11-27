@@ -1,0 +1,3 @@
+# Test mode: keep the whole site out of search engines until cutover.
+/*
+  X-Robots-Tag: noindex, nofollow
