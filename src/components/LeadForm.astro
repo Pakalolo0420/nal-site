@@ -1,0 +1,101 @@
+---
+import { SITE } from '../site.js';
+const { context = '' } = Astro.props;
+const action = SITE.hook + (SITE.test ? '?source=TEST' : '');
+---
+<section class="lf" id="find-my-apartment">
+  <div class="wrap lf-in">
+    <div class="lf-copy">
+      <p class="eyebrow">Free</p>
+      <h2>Tell me what you need. I’ll do the searching.</h2>
+      <p class="lf-sub">A shortlist that fits what you need.</p>
+      <ul class="checks">
+        <li>Hand-picked around your must-haves</li>
+        <li>Tours and applications handled</li>
+        <li>$0 to you</li>
+      </ul>
+    </div>
+    <div class="lf-card">
+      <p class="lf-label">Takes 30 seconds. Zero cost.</p>
+      <form class="lf-form" data-action={action} data-test={SITE.test ? '1' : '0'} data-context={context} novalidate>
+        <label>Name<input name="name" autocomplete="name" placeholder="First, Last" required /></label>
+        <label>Phone number<input name="phone" type="tel" autocomplete="tel" placeholder="(615) 555-0100" required /></label>
+        <label>Email<input name="email" type="email" autocomplete="email" placeholder="you@email.com" required /></label>
+        <label>Monthly budget
+          <select name="budget" required>
+            <option value="">Select your range…</option>
+            <option value="Under $1,100">Under $1,100 / mo</option>
+            <option value="$1,100–$1,500">$1,100 – $1,500 / mo</option>
+            <option value="$1,500–$2,000">$1,500 – $2,000 / mo</option>
+            <option value="$2,000–$2,500">$2,000 – $2,500 / mo</option>
+            <option value="$2,500+">$2,500+ / mo</option>
+          </select>
+        </label>
+        <label>Move-in timeline
+          <select name="timeline" required>
+            <option value="">When are you moving?</option>
+            <option>ASAP</option>
+            <option value="1–2 months">1 – 2 months</option>
+            <option value="2–3 months">2 – 3 months</option>
+            <option value="3+ months">3+ months</option>
+          </select>
+        </label>
+        <p class="lf-err" hidden>Please add your name, phone and email.</p>
+        <button class="btn lf-btn" type="submit">Find My Apartment — Free</button>
+        <p class="lf-fine">I’ll reach out shortly. No spam, ever.</p>
+      </form>
+      <div class="lf-ok" hidden>
+        <p class="lf-ok-h">Got it, thank you!</p>
+        <p>I’ll reach out shortly. Keep an eye on your phone and email.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  for (const form of document.querySelectorAll('.lf-form')) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget;
+      const err = f.querySelector('.lf-err');
+      const d = Object.fromEntries(new FormData(f));
+      if (!d.name?.trim() || !d.phone?.trim() || !d.email?.trim()) { err.hidden = false; return; }
+      err.hidden = true;
+      const q = new URLSearchParams(location.search);
+      const test = f.dataset.test === '1';
+      const payload = {
+        ...d,
+        notes: [test ? 'TEST — website rebuild' : '', f.dataset.context || ''].filter(Boolean).join('\n'),
+        source: test ? 'TEST' : 'Website',
+        brand: 'Nashville Apartment Locator',
+        site: location.hostname + location.pathname,
+        utm_source: q.get('utm_source') || '', utm_medium: q.get('utm_medium') || '', utm_campaign: q.get('utm_campaign') || '',
+      };
+      const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Sending…';
+      // One "simple" form-encoded request: no CORS preflight, and never sent twice.
+      await fetch(f.dataset.action, { method: 'POST', mode: 'no-cors', body: new URLSearchParams(payload) }).catch(() => {});
+      f.hidden = true;
+      f.parentElement.querySelector('.lf-ok').hidden = false;
+    });
+  }
+</script>
+
+<style is:global>
+  .lf{background:var(--navy);padding-block:88px;color:rgba(255,255,255,.78)}
+  .lf-in{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
+  .lf h2{color:#fff}
+  .lf-sub{font-size:1.05rem}
+  .lf .checks li{color:rgba(255,255,255,.85)}
+  .lf-card{background:#fff;border-radius:14px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.25);color:var(--text)}
+  .lf-label{font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--gold);margin-bottom:14px}
+  .lf-form{display:grid;gap:12px}
+  .lf-form label{display:grid;gap:4px;font-size:.85rem;font-weight:500;color:var(--navy)}
+  .lf-form input,.lf-form select{font:inherit;font-weight:400;padding:.7rem .8rem;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);width:100%}
+  .lf-form input:focus,.lf-form select:focus{outline:2px solid var(--gold);outline-offset:1px}
+  .lf-btn{width:100%;padding:1rem;font-size:.98rem;border-radius:8px;margin-top:4px}
+  .lf-err{color:#b91c1c;font-size:.85rem;margin:0}
+  .lf-fine{text-align:center;font-size:.82rem;color:var(--muted);margin:0}
+  .lf-ok{text-align:center;padding:24px 0}
+  .lf-ok-h{font-family:var(--serif);font-size:1.5rem;color:var(--navy);font-weight:700}
+  @media (max-width:860px){.lf-in{grid-template-columns:1fr}.lf{padding-block:64px}}
+</style>
