@@ -1,0 +1,22 @@
+{
+  "name": "nal-site",
+  "version": "1.0.0",
+  "description": "Nashville Apartment Locator website",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "node scripts/pull-airtable.mjs && astro build",
+    "preview": "astro preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "astro": "5.7.13",
+    "marked": "15.0.12"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
