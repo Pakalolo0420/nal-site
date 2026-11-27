@@ -1,0 +1,59 @@
+---
+import Base from '../../layouts/Base.astro';
+import LeadForm from '../../components/LeadForm.astro';
+import posts from '../../data/posts.json';
+import hoods from '../../data/neighborhoods.json';
+import { marked } from 'marked';
+import { SITE, url } from '../../site.js';
+export function getStaticPaths() {
+  return posts.map(p => ({ params: { slug: p.slug }, props: { p } }));
+}
+const { p } = Astro.props;
+// Site-relative links: guides built here stay in this site; the form link jumps to the form; anything else goes to the live site until it moves.
+const fixHref = (href) => {
+  if (!href.startsWith('/')) return href;
+  if (href === '/start-your-search') return '#find-my-apartment';
+  const m = href.match(/^\/neighborhoods\/([^/]+)$/);
+  if (m && hoods.find(h => h.slug === m[1] && h.guide)) return url(`/neighborhoods/${m[1]}/`);
+  return SITE.live + href;
+};
+const html = marked.parse(p.body).replace(/href="([^"]+)"/g, (_, h) => `href="${fixHref(h)}"`).replace(/<table>/g, '<div class="tw"><table>').replace(/<\/table>/g, '</table></div>');
+const faqs = p.faq.split(/\n\s*\n/).map(b => { const [q, ...a] = b.split('\n'); return [q.replace(/^Q:\s*/, ''), a.join(' ').replace(/^A:\s*/, '')]; }).filter(([q, a]) => q && a);
+const fmt = new Date(p.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+const schema = [
+  { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, description: p.description, datePublished: p.date, author: { '@type': 'Person', name: 'Andres Herrera' }, mainEntityOfPage: `${SITE.live}/blog/${p.slug}` },
+  { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
+];
+---
+<Base title={p.seoTitle} description={p.description} path={`/blog/${p.slug}`} schema={schema}>
+  <article>
+    <header class="post-h"><div class="wrap narrow">
+      <a class="back" href={url('/blog/')}>← All posts</a>
+      <h1>{p.title}</h1>
+      <p class="by">By Andres Herrera · {fmt}</p>
+    </div></header>
+    <div class="sec"><div class="wrap narrow prose" set:html={html} /></div>
+    <section class="sec cream"><div class="wrap narrow">
+      <p class="eyebrow">Quick answers</p>
+      <h2>FAQ</h2>
+      {faqs.map(([q, a]) => <details class="faq"><summary>{q}</summary><p>{a}</p></details>)}
+    </div></section>
+  </article>
+  <LeadForm context={`Came from blog post: ${p.title}`} />
+</Base>
+<style is:global>
+  .post-h{background:var(--navy);color:rgba(255,255,255,.75);padding-block:56px 48px}
+  .post-h h1{color:#fff;font-size:clamp(1.9rem,4.4vw,2.7rem)}
+  .back{color:var(--gold-2);text-decoration:none;font-size:.85rem}
+  .by{margin:0;font-size:.9rem}
+  .faq{border-bottom:1px solid var(--line);padding:14px 0}
+  .faq summary{cursor:pointer;font-weight:500;color:var(--navy)}
+  .faq p{margin:.6em 0 0}
+  .prose h2{margin-top:1.6em}
+  .prose li{margin-bottom:.4em}
+  .prose .tw{overflow-x:auto;margin:1.2em 0}
+  .prose table{border-collapse:collapse;width:100%;font-size:.92rem;min-width:520px}
+  .prose th,.prose td{border-bottom:1px solid var(--line);padding:.6rem .7rem;text-align:left;vertical-align:top}
+  .prose th{background:var(--cream);color:var(--navy);font-weight:700}
+  .prose strong{color:var(--navy);font-weight:700}
+</style>
