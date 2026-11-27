@@ -1,0 +1,110 @@
+---
+import { SITE, url } from '../site.js';
+const { title, description = '', path = '/', schema = null } = Astro.props;
+const canonical = SITE.live + path;
+const fullTitle = title ? `${title} — ${SITE.name}` : SITE.name;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{fullTitle}</title>
+  <meta name="description" content={description} />
+  {SITE.test && <meta name="robots" content="noindex, nofollow" />}
+  <link rel="canonical" href={canonical} />
+  <meta property="og:title" content={fullTitle} />
+  <meta property="og:description" content={description} />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href={url('/favicon.svg')} type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,700&family=Playfair+Display:ital,wght@0,600;0,700;1,700&display=swap" rel="stylesheet" />
+  {schema && <script type="application/ld+json" set:html={JSON.stringify(schema)} />}
+</head>
+<body>
+  {SITE.test && <div class="testbar">Test preview of the new site. Not live, hidden from Google. Form submissions are tagged TEST and never become leads.</div>}
+  <header class="hdr">
+    <div class="wrap hdr-in">
+      <a class="logo" href={url('/')}>Nashville Apartment Locator</a>
+      <input type="checkbox" id="nav-t" class="nav-t" aria-label="Menu" />
+      <label for="nav-t" class="nav-b" aria-hidden="true"><span></span><span></span><span></span></label>
+      <nav class="nav">
+        <a href={SITE.live + '/how-it-works'}>How It Works</a>
+        <a href={SITE.live + '/neighborhoods'}>Neighborhoods</a>
+        <a href={url('/blog/')}>Blog</a>
+        <a href={SITE.live + '/reviews'}>Reviews</a>
+        <a href={SITE.live + '/about'}>About</a>
+        <a href={SITE.live + '/faq'}>FAQ</a>
+        <a class="btn btn-sm" href="#find-my-apartment">Find My Apartment</a>
+      </nav>
+    </div>
+  </header>
+  <main><slot /></main>
+  <footer class="ftr">
+    <div class="wrap">
+      <p class="ftr-title">Nashville Apartment Locator</p>
+      <nav class="ftr-nav">
+        <a href={SITE.live + '/how-it-works'}>How It Works</a>
+        <a href={SITE.live + '/neighborhoods'}>Neighborhoods</a>
+        <a href={SITE.live + '/reviews'}>Reviews</a>
+        <a href={SITE.live + '/about'}>About</a>
+        <a href={SITE.live + '/faq'}>FAQ</a>
+        <a href="#find-my-apartment">Find My Apartment</a>
+      </nav>
+      <p class="ftr-trec">Brought to you by Nashville Apartment Locators · Brokerage (615) 606-2787 · Andres Herrera (615) 668-1831 · andres@nashapts.com</p>
+      <p class="ftr-fh">Equal Housing Opportunity. I help everyone find a home, without regard to race, color, religion, sex, disability, familial status or national origin.</p>
+      <p class="ftr-copy">© {new Date().getFullYear()} Nashville Apartment Locator</p>
+    </div>
+  </footer>
+</body>
+</html>
+
+<style is:global>
+  :root{--navy:#14213d;--ink:#0b1428;--gold:#b08428;--gold-2:#c99a35;--cream:#f8f4ed;--text:#374151;--muted:#6b7280;--line:#e7e1d6;--white:#fff;
+    --serif:"Playfair Display",Georgia,serif;--sans:"DM Sans",system-ui,-apple-system,sans-serif;--script:"Caveat",cursive}
+  *,*::before,*::after{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:var(--sans);font-weight:300;font-size:16px;line-height:1.65;color:var(--text);background:var(--white);-webkit-font-smoothing:antialiased}
+  img{max-width:100%;height:auto;display:block}
+  a{color:var(--gold)}
+  h1,h2,h3{font-family:var(--serif);color:var(--navy);line-height:1.2;margin:0 0 .5em;text-wrap:balance}
+  h1{font-size:clamp(2rem,5vw,3rem)}
+  h2{font-size:clamp(1.6rem,3.4vw,2.1rem)}
+  h3{font-size:1.2rem}
+  p{margin:0 0 1em}
+  .wrap{max-width:1120px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
+  .narrow{max-width:760px}
+  .sec{padding-block:72px}
+  .cream{background:var(--cream)}
+  .eyebrow{font-size:.75rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin-bottom:.6em}
+  .script{font-family:var(--script);color:var(--gold-2);font-size:1.5rem}
+  .btn{display:inline-block;background:var(--gold);color:#fff;font-weight:700;font-size:.92rem;padding:.85rem 1.6rem;border-radius:6px;text-decoration:none;border:0;cursor:pointer;transition:background .15s}
+  .btn:hover{background:#9a7322}
+  .btn-sm{padding:.6rem 1.1rem;font-size:.85rem}
+  .link{color:var(--navy);font-weight:500;text-decoration:none;border-bottom:1px solid var(--gold)}
+  .testbar{background:#fef3c7;color:#713f12;font-size:.82rem;text-align:center;padding:6px 16px}
+  .hdr{background:var(--navy);position:sticky;top:0;z-index:20}
+  .hdr-in{display:flex;align-items:center;justify-content:space-between;min-height:76px;gap:16px}
+  .logo{font-family:var(--serif);font-weight:700;color:#fff;text-decoration:none;font-size:1.15rem}
+  .nav{display:flex;align-items:center;gap:22px}
+  .nav a:not(.btn){color:rgba(255,255,255,.85);text-decoration:none;font-size:.9rem}
+  .nav a:not(.btn):hover{color:#fff}
+  .nav-t,.nav-b{display:none}
+  @media (max-width:900px){
+    .nav-b{display:flex;flex-direction:column;gap:5px;cursor:pointer;padding:8px}
+    .nav-b span{width:24px;height:2px;background:#fff;display:block}
+    .nav{display:none;position:absolute;top:100%;left:0;right:0;background:var(--navy);flex-direction:column;align-items:flex-start;padding:12px 20px 24px;gap:14px;border-top:1px solid rgba(255,255,255,.1)}
+    .nav-t:checked ~ .nav{display:flex}
+  }
+  .ftr{background:var(--ink);color:rgba(255,255,255,.7);padding-block:48px 40px;font-size:.88rem}
+  .ftr a{color:rgba(255,255,255,.85)}
+  .ftr-title{font-family:var(--serif);color:#fff;font-size:1.2rem;font-weight:700}
+  .ftr-nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:20px}
+  .ftr-nav a{text-decoration:none}
+  .ftr-trec,.ftr-fh{max-width:760px}
+  .ftr-copy{color:rgba(255,255,255,.45);margin:0}
+  .checks{list-style:none;padding:0;margin:0 0 1em}
+  .checks li{position:relative;padding-left:28px;margin-bottom:.55em}
+  .checks li::before{content:"✓";position:absolute;left:0;color:var(--gold);font-weight:700}
+</style>
