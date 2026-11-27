@@ -1,0 +1,30 @@
+---
+import Base from '../../layouts/Base.astro';
+import LeadForm from '../../components/LeadForm.astro';
+import posts from '../../data/posts.json';
+import { url } from '../../site.js';
+const list = [...posts].sort((a, b) => b.date.localeCompare(a.date));
+const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+---
+<Base title="Nashville Apartment Blog" description="Straight answers about renting in Nashville from a local apartment locator: costs, neighborhoods, timing and how the search works." path="/blog">
+  <section class="bb"><div class="wrap"><p class="script">From a Nashville local</p><h1>The blog</h1><p>Straight answers about renting in Nashville.</p></div></section>
+  <section class="sec">
+    <div class="wrap narrow">
+      {list.map(p => (
+        <article class="pc">
+          <p class="eyebrow">{fmt(p.date)}</p>
+          <h2><a href={url(`/blog/${p.slug}/`)}>{p.title}</a></h2>
+          <p>{p.description}</p>
+          <a class="link" href={url(`/blog/${p.slug}/`)}>Read the post →</a>
+        </article>
+      ))}
+    </div>
+  </section>
+  <LeadForm context="Came from the blog" />
+</Base>
+<style is:global>
+  .bb{background:var(--navy);color:rgba(255,255,255,.8);text-align:center;padding-block:64px}
+  .bb h1{color:#fff;margin-bottom:.2em}
+  .pc{padding-bottom:28px;border-bottom:1px solid var(--line);margin-bottom:28px}
+  .pc h2 a{color:var(--navy);text-decoration:none}
+</style>
