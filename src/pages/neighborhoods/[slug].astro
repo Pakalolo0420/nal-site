@@ -1,0 +1,92 @@
+---
+import Base from '../../layouts/Base.astro';
+import LeadForm from '../../components/LeadForm.astro';
+import hoods from '../../data/neighborhoods.json';
+import { SITE, url, money } from '../../site.js';
+export function getStaticPaths() {
+  return hoods.filter(h => h.guide).map(h => ({ params: { slug: h.slug }, props: { h } }));
+}
+const { h } = Astro.props;
+const also = h.also.map(s => hoods.find(x => x.slug === s)).filter(Boolean);
+const facts = [[money(h.avgRent), 'Average rent'], [money(h.studio), 'Studio average'], [money(h.oneBed), '1-bedroom'], [h.drive, 'Drive to Downtown']];
+const snap = [['Average rent (all units)', h.avgRent], ['Studio', h.studio], ['1-bedroom', h.oneBed], ['2-bedroom', h.twoBed]].filter(r => r[1]);
+---
+<Base title={`Living in ${h.name}: Rent & Neighborhood Guide`} description={`${h.tagline} Average rents, who it fits, getting around, and free help finding an apartment in ${h.name}.`} path={`/neighborhoods/${h.slug}`}>
+  <section class="gb">
+    <div class="wrap">
+      <a class="back" href={SITE.live + '/neighborhoods'}>← All neighborhoods</a>
+      <p class="script">Neighborhood guide</p>
+      <h1>Living in {h.name}</h1>
+      <p>{h.tagline}</p>
+    </div>
+  </section>
+  <div class="facts cream"><div class="wrap facts-in">{facts.map(([v, l]) => <div><b>{v}</b><span>{l}</span></div>)}</div></div>
+
+  <section class="sec">
+    <div class="wrap g-grid">
+      <div class="g-main">
+        <p class="eyebrow">What it’s like</p>
+        <h2>{h.name} at a glance</h2>
+        <p class="lead">{h.glance}</p>
+        <div class="ph">Your own {h.name} photos go here (Shoot List S14–S26 and Photo Picks).</div>
+        <div class="cols">
+          <div><h3>Who it fits</h3><ul class="checks">{h.fits.map(t => <li>{t}</li>)}</ul></div>
+          <div><h3>Getting around</h3><ul class="arrows">{h.around.map(t => <li>{t}</li>)}</ul></div>
+        </div>
+        <h3>Nearby</h3>
+        <p class="chips">{h.nearby.map(n => <span>{n}</span>)}</p>
+      </div>
+      <aside class="snap">
+        <h3>Rent snapshot</h3>
+        <dl>{snap.map(([l, v]) => <><dt>{l}</dt><dd>{money(v)}</dd></>)}</dl>
+        <p class="src">{h.source}</p>
+        <a class="btn" href="#find-my-apartment">Get today’s pricing in {h.name}</a>
+      </aside>
+    </div>
+  </section>
+
+  <section class="sec cream also">
+    <div class="wrap">
+      <p class="eyebrow">Also in {h.group.toLowerCase()}</p>
+      <p class="also-l">{also.map(a => <a href={`${SITE.live}/neighborhoods/${a.slug}`}>{a.name}</a>)}<a href={SITE.live + '/neighborhoods'}>See all neighborhoods →</a></p>
+    </div>
+  </section>
+
+  <LeadForm context={`Asked about ${h.name} (guide page)`} />
+</Base>
+
+<style is:global>
+  .gb{background:linear-gradient(160deg,var(--navy),var(--ink));color:rgba(255,255,255,.8);text-align:center;padding-block:72px 64px}
+  .gb h1{color:#fff;margin-bottom:.3em}
+  .back{color:var(--gold-2);font-size:.85rem;text-decoration:none}
+  .facts-in{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;padding-block:22px}
+  .facts-in div{display:grid;padding:8px;border-left:1px solid var(--line)}
+  .facts-in div:first-child{border-left:0}
+  .facts-in b{font-family:var(--serif);font-size:1.4rem;color:var(--navy)}
+  .facts-in span{font-size:.78rem;color:var(--muted)}
+  .g-grid{display:grid;grid-template-columns:1fr 340px;gap:48px;align-items:start}
+  .g-main{min-width:0}
+  .lead{font-size:1.05rem}
+  .ph{background:var(--cream);border:1px dashed #d8cdb8;border-radius:12px;padding:40px 20px;text-align:center;color:var(--muted);font-size:.9rem;margin:24px 0}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  .arrows{list-style:none;padding:0}
+  .arrows li{position:relative;padding-left:24px;margin-bottom:.55em}
+  .arrows li::before{content:"→";position:absolute;left:0;color:var(--gold)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chips span{background:var(--cream);border-radius:999px;padding:.3rem .8rem;font-size:.88rem;color:var(--navy)}
+  .snap{border:1px solid var(--line);border-top:4px solid var(--navy);border-radius:12px;padding:22px;position:sticky;top:96px}
+  .snap dl{display:grid;grid-template-columns:1fr auto;gap:10px 12px;margin:0 0 14px}
+  .snap dt{font-size:.9rem}
+  .snap dd{margin:0;font-family:var(--serif);font-weight:700;color:var(--navy)}
+  .src{font-size:.78rem;color:var(--muted)}
+  .snap .btn{width:100%;text-align:center}
+  .also{padding-block:40px}
+  .also-l{display:flex;flex-wrap:wrap;gap:10px 24px;margin:0}
+  .also-l a{font-weight:500;text-decoration:none}
+  @media (max-width:860px){
+    .g-grid,.cols{grid-template-columns:1fr}
+    .snap{position:static}
+    .facts-in{grid-template-columns:repeat(2,1fr)}
+    .facts-in div:nth-child(3){border-left:0}
+  }
+</style>
