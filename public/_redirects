@@ -1,0 +1,15 @@
+# Old Squarespace URL mappings (301), kept from findyournashvilleapartment.com
+/ourservice          /how-it-works        301
+/aboutme             /about               301
+/ourcompany          /about               301
+/startyoursearch     /start-your-search   301
+/contact             /start-your-search   301
+/schedule-a-call     /start-your-search   301
+/landing-page        /start-your-search   301
+/faqs                /faq                 301
+/testimonials        /reviews             301
+/testimonials/*      /reviews             301
+/news                /                    301
+/news/*              /                    301
+/buttons             /                    301
+/home-new-draft      /                    301
