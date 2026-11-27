@@ -1,0 +1,16 @@
+[
+ {"slug":"the-gulch","name":"The Gulch","group":"Urban core","oneLiner":"Walkable high-rises, restaurants and nightlife minutes from Downtown.","tagline":"Walkable high-rise living between Downtown and Midtown.",
+  "avgRent":2486,"studio":1883,"oneBed":2071,"twoBed":3148,"drive":"Walk / 5 min",
+  "glance":"The Gulch is one of Nashville’s most polished urban pockets: newer high-rises, rooftop pools, restaurants and boutiques packed into a few walkable blocks. You can walk to dinner, coffee and the gym, and Downtown and Music Row are minutes away.",
+  "fits":["You want to walk everywhere and skip the car most days","You like amenity-heavy buildings with a concierge feel","You work Downtown, in Midtown or from home"],
+  "around":["Walk or a 5-minute drive to Downtown","Easy access to I-40 and I-65","Parking is usually paid and assigned in the garage"],
+  "nearby":["Broadway","Frist Art Museum","Music Row","Midtown"],
+  "source":"Source: RentCafe averages, Oct 2026; studio average from Apartments.com, Oct 2026. Averages for larger communities; pricing and specials change weekly.",
+  "also":["downtown","midtown","germantown"], "guide":true},
+ {"slug":"germantown","name":"Germantown","group":"Urban core","oneLiner":"Historic brick streets, local restaurants, near the Farmers’ Market."},
+ {"slug":"east-nashville","name":"East Nashville","group":"Close-in","oneLiner":"A neighborhood feel with coffee shops, bars and live music across the river."},
+ {"slug":"midtown","name":"Midtown","group":"Urban core","oneLiner":"Near Vanderbilt and Music Row, with a busy bar and restaurant scene."},
+ {"slug":"12south","name":"12South","group":"Close-in","oneLiner":"Boutiques, cafés and a walkable strip next to Sevier Park."},
+ {"slug":"franklin","name":"Franklin & Brentwood","group":"Suburbs","oneLiner":"More space and quieter streets south of town.","links":[["Franklin guide","franklin"],["Brentwood guide","brentwood"]]},
+ {"slug":"downtown","name":"Downtown","group":"Urban core"}
+]
