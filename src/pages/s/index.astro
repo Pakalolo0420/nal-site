@@ -1,0 +1,172 @@
+---
+// Client shortlist page. One static page; the client's code is in the URL (/s/<code>),
+// public/_redirects rewrites /s/* here, and the script below loads that client's data
+// from the Netlify function /api/shortlist. No client data is ever in the repo or the build.
+const LOGO = 'https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email-w480.jpg';
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Your apartment shortlist · Nashville Apartment Locators</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <meta property="og:title" content="Your apartment shortlist" />
+  <meta property="og:description" content="Hand-picked apartments from Andres Herrera, Nashville Apartment Locators." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <style is:global>
+    :root{--navy:#1B2A4A;--navy2:#24365C;--coral:#EB806C;--coral-d:#B4513C;--cream:#F7F3EC;--linen:#E8DFD0;--ink:#2D2D2D;--muted:#666;--green:#2C4A3E;--serif:'Playfair Display',Georgia,serif;--sans:'DM Sans',system-ui,-apple-system,sans-serif}
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--cream);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+    img{max-width:100%;display:block}
+    button{font:inherit;cursor:pointer}
+    a{color:inherit}
+    .wrap{max-width:56rem;margin:0 auto;padding:0 20px}
+    .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    /* loader */
+    #loader{position:fixed;inset:0;z-index:60;background:var(--navy);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .35s}
+    #loader img{width:13rem;animation:pulse 1.8s ease-in-out infinite}
+    #loader .t{color:#F5F0E8;font-size:14px;letter-spacing:.08em}
+    #loader .bar{width:6rem;height:2px;border-radius:2px;overflow:hidden;background:rgba(196,153,58,.25)}
+    #loader .bar i{display:block;height:100%;width:40%;background:#C4993A;animation:slide 1.4s ease-in-out infinite}
+    @keyframes pulse{0%,100%{opacity:.55;transform:scale(.98)}50%{opacity:1;transform:scale(1)}}
+    @keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+    @media (prefers-reduced-motion:reduce){#loader img,#loader .bar i{animation:none}}
+    /* hero */
+    header.hero{background:linear-gradient(160deg,var(--navy) 0%,var(--navy2) 100%);border-bottom:4px solid var(--coral);color:#fff}
+    .hero .wrap{padding-top:28px;padding-bottom:48px;text-align:center}
+    .hero .logo{height:52px;width:auto;margin:0 auto}
+    .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.2em;font-weight:500;color:var(--coral)}
+    .hero .eyebrow{margin-top:48px}
+    .hero h1{font-family:var(--serif);font-weight:500;font-size:clamp(32px,6vw,48px);line-height:1.1;margin:8px 0 0}
+    .hero .sum{margin:12px 0 0;font-size:15px;color:rgba(255,255,255,.75)}
+    .hero .intro{margin:20px auto 0;max-width:40rem;font-size:17px;line-height:1.6;color:rgba(255,255,255,.9)}
+    .chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:28px}
+    .chips span{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.1);font-size:14px}
+    main.wrap{padding-top:32px;padding-bottom:32px;display:flex;flex-direction:column;gap:28px}
+    .panel{background:#fff;border:1px solid var(--linen);border-radius:16px;box-shadow:0 8px 24px rgba(27,42,74,.06)}
+    #mapbox{padding:12px;scroll-margin-top:16px}
+    #map{height:22rem;border-radius:12px;z-index:0}
+    @media(min-width:640px){#map{height:28rem}}
+    .pin{width:30px;height:30px;border-radius:50%;background:var(--coral-d);border:2px solid #fff;color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+    .pin.on{background:var(--navy);transform:scale(1.15)}
+    /* cards */
+    article.card{background:#fff;border:1px solid var(--linen);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(27,42,74,.06),0 8px 24px rgba(27,42,74,.06);scroll-margin-top:16px}
+    .ph{position:relative;background:var(--navy)}
+    .ph .main{display:block;width:100%;border:0;padding:0;background:none}
+    .ph .main img{width:100%;height:15rem;object-fit:cover}
+    @media(min-width:640px){.ph .main img{height:20rem}}
+    .thumbs{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;overflow-x:auto}
+    .thumbs button{flex:none;padding:0;border:2px solid rgba(255,255,255,.35);border-radius:8px;overflow:hidden;background:none}
+    .thumbs button.on{border-color:#fff}
+    .thumbs img{width:56px;height:40px;object-fit:cover}
+    .body{padding:20px;display:flex;flex-direction:column;gap:20px}
+    @media(min-width:640px){.body{padding:28px}}
+    .head{text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
+    .num{width:40px;height:40px;border-radius:50%;background:var(--coral-d);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+    .head h2{font-family:var(--serif);font-weight:500;color:var(--navy);font-size:clamp(24px,4vw,28px);line-height:1.15;margin:0}
+    .sub{font-size:14px;color:var(--muted);margin:4px 0 0}
+    .pills{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+    .pill{font-size:14px;padding:4px 12px;border-radius:999px;background:var(--cream)}
+    .pill.ol{background:none;border:1px solid var(--linen)}
+    .pill.sp{background:#E9F1EC;color:var(--green);font-weight:500}
+    .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .tile{border-radius:12px;padding:12px 16px;text-align:center;background:var(--cream)}
+    .tile .l{font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:500;color:var(--muted)}
+    .tile .v{font-family:var(--serif);font-size:24px;margin-top:2px}
+    .tile.st{background:var(--navy)}
+    .tile.st .l{color:rgba(255,255,255,.7)}
+    .tile.st .v{color:#fff}
+    .lease{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;margin-top:-4px}
+    .fine{font-size:12px;color:var(--muted);max-width:28rem;margin:0}
+    .take{background:var(--cream);border-left:3px solid var(--coral);border-radius:12px;padding:16px}
+    .take .l{font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:500;color:var(--coral-d);margin-bottom:4px}
+    .take p{margin:0;font-size:15px;line-height:1.6}
+    .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+    .btn{min-height:42px;padding:0 16px;border-radius:999px;border:1px solid var(--linen);background:#fff;color:var(--navy);font-size:14px;font-weight:500;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+    .btn:hover{background:var(--cream)}
+    .fp{padding:0 20px 24px}
+    .fp h3,.rate h3{font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:500;color:var(--muted);text-align:center;margin:0 0 12px}
+    .fp .row{display:flex;gap:12px;overflow-x:auto;justify-content:center}
+    .fp button{flex:none;border:1px solid var(--linen);border-radius:12px;background:#fff;padding:12px}
+    .fp img{height:13rem;width:auto;object-fit:contain}
+    @media(min-width:640px){.fp img{height:18rem}}
+    .more{border-top:1px solid var(--linen)}
+    .more>button{width:100%;min-height:56px;border:0;background:none;color:var(--navy);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px}
+    .more>button b{color:var(--coral-d);font-size:18px;transition:transform .2s}
+    .more.open>button b{transform:rotate(45deg)}
+    .more .in{display:none;padding:0 16px 28px;flex-direction:column;gap:16px}
+    .more.open .in{display:flex}
+    .grid2{display:grid;gap:16px}
+    @media(min-width:640px){.grid2{grid-template-columns:1fr 1fr}.more .in{padding:0 28px 28px}}
+    .q{border:1px solid var(--linen);border-radius:16px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+    .q .t{background:var(--cream);padding:12px 16px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.14em;font-weight:700;color:var(--coral-d)}
+    .q .rows{padding:4px 16px;flex:1}
+    .qr{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--linen)}
+    .qr:last-child{border-bottom:0}
+    .qr .k{font-size:15px}
+    .qr .n{font-size:12px;color:var(--muted);margin-top:2px}
+    .qr .v{font-size:15px;font-weight:500;white-space:nowrap}
+    .qr .v.minus{color:var(--green)}
+    .q .tot{background:var(--navy);padding:16px;text-align:center;color:#fff}
+    .q .tot .v{font-family:var(--serif);font-size:28px;line-height:1}
+    .q .tot .l{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:rgba(255,255,255,.75);margin-top:6px}
+    .q .foot{font-size:12px;color:var(--muted);text-align:center;padding:12px 16px;margin:0;line-height:1.5}
+    .box{border:1px solid var(--linen);border-radius:16px;padding:16px;text-align:center;font-size:14px;line-height:1.6}
+    .box .t{font-size:11px;text-transform:uppercase;letter-spacing:.14em;font-weight:700;color:var(--coral-d);margin-bottom:8px}
+    .box p{margin:0;white-space:pre-line}
+    .tags{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+    .tags span{padding:4px 10px;border-radius:999px;background:var(--cream);font-size:12px}
+    .rate{border-top:1px solid var(--linen);background:#FBF8F3;padding:20px}
+    @media(min-width:640px){.rate{padding:20px 28px}}
+    .rate h3{margin-bottom:4px}
+    .status{display:block;text-align:center;font-size:12px;font-weight:500;color:var(--green);min-height:16px}
+    .status.err{color:#9B2C2C}
+    .stars{display:flex;justify-content:center;gap:2px}
+    .stars button{width:44px;height:44px;border:0;background:none;font-size:30px;line-height:1;color:#DDD3C4;transition:transform .15s}
+    .stars button.on{color:var(--coral)}
+    .stars button:hover{transform:scale(1.1)}
+    .rate textarea{margin-top:8px;width:100%;border:1px solid var(--linen);border-radius:12px;padding:12px 16px;font:inherit;font-size:15px;background:#fff;color:var(--ink);resize:vertical}
+    .rate textarea:focus{outline:2px solid var(--coral);outline-offset:1px}
+    .save{display:none;margin:12px auto 0;min-height:44px;padding:0 20px;border:0;border-radius:999px;background:var(--coral-d);color:#fff;font-size:14px;font-weight:700}
+    .save.show{display:block}
+    .note{font-size:14px;color:var(--muted);text-align:center;margin:0}
+    footer{background:var(--navy);color:rgba(255,255,255,.8)}
+    footer .wrap{padding-top:40px;padding-bottom:40px}
+    footer .firm{font-family:var(--serif);font-size:clamp(20px,3vw,24px);color:#fff}
+    footer a.tel{display:inline-block;margin-top:4px;color:#fff;text-decoration:none}
+    footer .agent{margin:12px 0 0;font-size:14px}
+    footer .disc{margin:24px 0 0;font-size:12px;line-height:1.6;color:rgba(255,255,255,.6);max-width:48rem}
+    #zoom{position:fixed;inset:0;z-index:70;background:rgba(15,23,42,.88);display:none;align-items:center;justify-content:center;padding:12px}
+    #zoom.on{display:flex}
+    #zoom img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+    #zoom button{position:absolute;top:16px;right:16px;width:44px;height:44px;border-radius:50%;border:0;background:#fff;font-size:22px}
+    .empty{text-align:center;padding:96px 20px;color:var(--muted)}
+    .empty h1{font-family:var(--serif);font-weight:500;color:var(--navy)}
+  </style>
+</head>
+<body>
+  <div id="loader" role="status" aria-live="polite">
+    <img src={LOGO} alt="Nashville Apartment Locators" />
+    <div class="t">Finding your apartments…</div>
+    <div class="bar"><i></i></div>
+  </div>
+  <div id="app"></div>
+  <footer>
+    <div class="wrap">
+      <div class="firm">Nashville Apartment Locators®</div>
+      <a class="tel" href="tel:6156062787">Office: 615-606-APTS (2787)</a>
+      <p class="agent">Andres Herrera · Licensed Apartment Locator · Direct <a href="tel:6156681831">(615) 668-1831</a></p>
+      <p class="disc">Nashville Apartment Locators® is a licensed real estate brokerage in the State of Tennessee. All information is deemed reliable but not guaranteed and is subject to change without notice. Pricing, availability, lease terms, and concessions are determined by the property and may vary by unit and lease term. Services are provided at no cost to the renter; compensation may be paid by participating properties. We support Equal Housing Opportunity.</p>
+    </div>
+  </footer>
+  <div id="zoom" role="dialog" aria-label="Enlarged image"><img alt="" /><button type="button" aria-label="Close">×</button></div>
+  <script is:inline src="/vendor/leaflet/leaflet.js"></script>
+  <script is:inline src="/shortlist.js"></script>
+</body>
+</html>
