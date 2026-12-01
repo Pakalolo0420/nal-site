@@ -1,3 +1,9 @@
 # Test mode: keep the whole site out of search engines until cutover.
 /*
   X-Robots-Tag: noindex, nofollow
+
+# Client shortlist pages stay out of search engines even after cutover, and never leak the link as a referrer.
+/s/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  Cache-Control: no-cache
