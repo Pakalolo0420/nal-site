@@ -1,0 +1,50 @@
+// GET /api/shortlist?c=<code>  → the client's first name, summary and the apartments marked Show.
+import { at, json, F, LEADS, OPTS, CODE_RE, LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF } from '../lib/airtable.mjs';
+
+const att = (a) => (Array.isArray(a) ? a : []).filter((x) => /^image\//.test(x.type || 'image/')).map((x) => ({
+  src: x.thumbnails?.large?.url || x.url,
+  full: x.thumbnails?.full?.url || x.url,
+}));
+
+export default async (req) => {
+  const code = new URL(req.url).searchParams.get('c') || '';
+  if (!CODE_RE.test(code)) return json({ error: 'not found' }, 404);
+  try {
+    const lq = new URLSearchParams({ filterByFormula: `{Shortlist Code}='${code}'`, maxRecords: '1', returnFieldsByFieldId: 'true' });
+    [LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF].forEach((f) => lq.append('fields[]', f));
+    const leads = await at(`${LEADS}?${lq}`);
+    const lead = leads.records?.[0];
+    if (!lead) return json({ error: 'not found' }, 404);
+
+    const oq = new URLSearchParams({
+      filterByFormula: `AND({Show}, FIND('${code}', ARRAYJOIN({Lead Code})))`,
+      returnFieldsByFieldId: 'true',
+      'sort[0][field]': 'Rank',
+      'sort[0][direction]': 'asc',
+      pageSize: '50',
+    });
+    Object.values(F).forEach((f) => oq.append('fields[]', f));
+    const opts = await at(`${OPTS}?${oq}`);
+
+    const first = String(lead.fields[LEAD_NAME] || '').trim().split(/\s+/)[0] || '';
+    const options = (opts.records || []).map((r) => {
+      const g = (k) => r.fields[F[k]] ?? null;
+      return {
+        id: r.id,
+        community: g('community') || 'Apartment', unit: g('unit'), plan: g('plan'),
+        beds: g('beds'), baths: g('baths'), sqft: g('sqft'), rent: g('rent'), term: g('term') || 12,
+        monthsFree: g('monthsFree') || 0, dollarsOff: g('dollarsOff') || 0, special: g('special'),
+        fees: g('fees'), feeText: g('feeText'), appFee: g('appFee'), adminFee: g('adminFee'), deposit: g('deposit'),
+        pets: g('pets'), available: g('available'), area: g('area'), address: g('address'),
+        lat: g('lat'), lng: g('lng'), photos: att(g('photos')), plans: att(g('planImg')),
+        features: g('features'), amenities: g('amenities'), website: g('website'),
+        myNotes: g('myNotes'), rating: g('rating') || 0, clientNotes: g('clientNotes') || '',
+      };
+    });
+    return json({ client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
+  } catch (e) {
+    return json({ error: 'unavailable' }, 503);
+  }
+};
+
+export const config = { path: '/api/shortlist' };
