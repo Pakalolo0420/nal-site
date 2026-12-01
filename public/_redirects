@@ -13,3 +13,6 @@
 /news/*              /                    301
 /buttons             /                    301
 /home-new-draft      /                    301
+
+# Client shortlist pages: /s/<code> all serve one static page; its script loads the client's data from /api/shortlist.
+/s/*                 /s/index.html        200
