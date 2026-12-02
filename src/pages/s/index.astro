@@ -182,6 +182,40 @@ const LOGO = 'https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email
     #dir iframe[hidden]{display:none}
     #dir .ext{flex:none;display:block;text-align:center;padding:14px;font-size:14px;font-weight:500;color:var(--navy);border-top:1px solid var(--linen)}
     .empty h1{font-family:var(--serif);font-weight:500;color:var(--navy)}
+    /* ranking */
+    #rankbox{padding:20px;text-align:center;display:flex;flex-direction:column;gap:12px}
+    #rankList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-width:28rem;width:100%;align-self:center}
+    #rankList[hidden]{display:none}
+    #rankList li{display:flex;align-items:center;gap:10px;background:var(--cream);border-radius:12px;padding:8px 12px;text-align:left}
+    #rankList b{color:var(--coral-d);min-width:28px}
+    #rankList button{border:0;background:none;padding:0;color:var(--navy);font-weight:500;font-size:15px;text-align:left}
+    #rankHint{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
+    #rankHint.err{color:#9B2C2C}
+    #rankChip[hidden]{display:none}
+    .myrank{padding:4px 12px;border-radius:999px;background:var(--navy);color:#fff;font-size:13px;font-weight:700}
+    .myrank[hidden]{display:none}
+    .picks{border-top:1px solid var(--linen);padding:20px 20px 4px;background:#FBF8F3}
+    .picks h3{font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:500;color:var(--muted);text-align:center;margin:0 0 10px}
+    .pk{display:flex;justify-content:center;gap:10px}
+    .pk button{min-width:64px;min-height:44px;border:1px solid var(--linen);border-radius:999px;background:#fff;color:var(--navy);font-size:15px;font-weight:700}
+    .pk button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+    .picks+.rate{border-top:0}
+    #rank{position:fixed;inset:0;z-index:60;background:rgba(27,42,74,.55);display:none;align-items:flex-end;justify-content:center}
+    #rank.on{display:flex}
+    #rank .sheet{background:#fff;width:100%;max-width:560px;max-height:92vh;border-radius:20px 20px 0 0;display:flex;flex-direction:column;overflow:hidden}
+    @media(min-width:640px){#rank{align-items:center}#rank .sheet{border-radius:20px}}
+    #rank .top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 4px}
+    #rank h2{font-family:var(--serif);font-weight:500;color:var(--navy);font-size:20px;margin:0}
+    #rank .x{border:0;background:var(--cream);border-radius:999px;width:40px;height:40px;font-size:22px;color:var(--navy);flex:none}
+    #rank .lede{margin:0 16px 8px;font-size:14px;color:var(--muted)}
+    #rank ol{list-style:none;margin:0;padding:0 16px;overflow-y:auto;flex:1 1 auto;display:flex;flex-direction:column;gap:6px}
+    #rank li{display:flex;align-items:center;gap:10px;border:1px solid var(--linen);border-radius:12px;padding:6px 6px 6px 12px}
+    #rank li b{color:var(--coral-d);min-width:22px}
+    #rank li span{flex:1;min-width:0;font-weight:500;color:var(--navy);font-size:15px}
+    #rank li small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+    #rank li button{width:44px;height:44px;border:1px solid var(--linen);border-radius:10px;background:#fff;color:var(--navy);font-size:18px;flex:none}
+    #rank li button:disabled{opacity:.3;cursor:default}
+    #rank .keep{margin:12px 16px 16px;min-height:48px;border:0;border-radius:999px;background:var(--coral-d);color:#fff;font-size:15px;font-weight:700}
   </style>
 </head>
 <body>
@@ -219,6 +253,14 @@ const LOGO = 'https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email
       <div id="dirmap" role="region" aria-label="Route map"></div>
       <iframe title="Route map" loading="lazy" referrerpolicy="strict-origin" allowfullscreen hidden></iframe>
       <a class="ext" target="_blank" rel="noopener">Open in Google Maps ↗</a>
+    </div>
+  </div>
+  <div id="rank" role="dialog" aria-modal="true" aria-label="Rank your options">
+    <div class="sheet">
+      <div class="top"><h2>Rank your options</h2><button type="button" class="x" aria-label="Close">×</button></div>
+      <p class="lede">Put your favorite at the top. Use the arrows to move apartments up or down.</p>
+      <ol></ol>
+      <button type="button" class="keep">Save my ranking</button>
     </div>
   </div>
   <script is:inline src="/vendor/leaflet/leaflet.js"></script>
