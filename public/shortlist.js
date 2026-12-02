@@ -1,5 +1,6 @@
 // Client shortlist page (/s/<code>). Loads the client's apartments from /api/shortlist and
-// saves stars + notes through /api/shortlist-rate. Plain JS, no framework.
+// saves stars + notes through /api/shortlist-rate and the client's ranking (#1/#2/#3 picks or a full
+// order) through /api/shortlist-rank. Plain JS, no framework.
 (function () {
   'use strict';
   // Google Maps browser key. Public by design (every Maps site ships its key); it's locked to this site's
@@ -77,7 +78,7 @@
       }
       h += '</div>';
     }
-    h += '<div class="body"><div class="head"><span class="num">' + i + '</span><div><h2>' + esc(o.community) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div>';
+    h += '<div class="body"><div class="head"><span class="num">' + i + '</span><div><h2>' + esc(o.community) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div><span class="myrank" hidden></span>';
     if (specs.length) h += '<div class="pills">' + specs.map(function (x) { return '<span class="pill">' + esc(x) + '</span>'; }).join('') + '</div>';
     h += '</div>';
     h += '<div class="tiles"><div class="tile"><div class="l">Listed rent</div><div class="v">' + (money(o.rent) || 'Ask') + '</div></div><div class="tile st"><div class="l">Est. monthly</div><div class="v">' + (money(eff) || 'Ask') + '</div></div></div>';
@@ -105,6 +106,9 @@
       + '</div><div class="grid2"><div class="box"><div class="t">Pets</div><p>' + esc(o.pets || 'Ask me about pet rent, fees and breed rules.') + '</p></div><div class="box"><div class="t">Features</div>'
       + (tags.length ? '<div class="tags">' + tags.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>' : '<p>Ask me for the full feature and amenity list.</p>')
       + '</div></div></div></div>';
+    h += '<div class="picks"><h3>Make it one of your top 3</h3><div class="pk" role="group" aria-label="Rank ' + esc(o.community) + ' in your top 3">'
+      + [1, 2, 3].map(function (k) { return '<button type="button" data-pick="' + k + '" aria-pressed="false">#' + k + '</button>'; }).join('')
+      + '</div></div>';
     h += '<div class="rate"><h3>Your rating</h3><span class="status" role="status"></span><div class="stars" role="radiogroup" aria-label="Rate ' + esc(o.community) + '">'
       + [1, 2, 3, 4, 5].map(function (k) { return '<button type="button" role="radio" data-star="' + k + '" aria-label="' + k + ' star' + (k > 1 ? 's' : '') + '">★</button>'; }).join('')
       + '</div><label class="sr" for="n-' + o.id + '">Your notes on ' + esc(o.community) + '</label><textarea id="n-' + o.id + '" rows="3" placeholder="Thoughts? Questions? Concerns?">' + esc(o.clientNotes) + '</textarea><button type="button" class="save">Save note</button></div>';
@@ -119,9 +123,10 @@
     var h = '<header class="hero"><div class="wrap"><img class="logo" src="https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email-w480.jpg" alt="Nashville Apartment Locators">'
       + '<div class="eyebrow">Your apartment shortlist</div><h1>' + (d.client ? 'Hand-picked for ' + esc(d.client) : 'Hand-picked for you') + '</h1>'
       + (d.summary ? '<p class="sum">' + esc(d.summary) + '</p>' : '') + '<p class="intro">' + esc(INTRO) + '</p>'
-      + '<div class="chips"><span>' + opts.length + ' option' + (opts.length === 1 ? '' : 's') + '</span><span id="ratedChip">' + rated + ' of ' + opts.length + ' rated</span>' + (d.asOf ? '<span>Prices as of ' + esc(date(d.asOf)) + '</span>' : '') + '</div></div></header>';
+      + '<div class="chips"><span>' + opts.length + ' option' + (opts.length === 1 ? '' : 's') + '</span><span id="ratedChip">' + rated + ' of ' + opts.length + ' rated</span><span id="rankChip" hidden></span>' + (d.asOf ? '<span>Prices as of ' + esc(date(d.asOf)) + '</span>' : '') + '</div></div></header>';
     h += '<main class="wrap">';
     var pts = opts.filter(function (o) { return o.lat != null && o.lng != null; });
+    if (opts.length > 1) h += '<section id="rankbox" class="panel"><div class="eyebrow">Your ranking</div><ol id="rankList"></ol><p id="rankHint"></p><div class="btns"><button type="button" class="btn" id="rankAll">Rank them all</button></div></section>';
     if (pts.length) h += '<section id="mapbox" class="panel"><div id="map" role="region" aria-label="Map of your options"></div></section>';
     if (!opts.length) h += '<p class="note" style="padding:40px 0">Your options are on the way. Check back soon.</p>';
     h += opts.map(function (o, k) { return card(o, k + 1); }).join('');
@@ -129,11 +134,14 @@
     app.innerHTML = h;
     hideLoader();
     var state = {};
-    opts.forEach(function (o) { state[o.id] = { rating: o.rating, saved: o.clientNotes }; paintStars(o.id); });
+    opts.forEach(function (o) { state[o.id] = { rating: o.rating, saved: o.clientNotes, rank: o.clientRank || null }; paintStars(o.id); });
+    var byId = {};
+    opts.forEach(function (o) { byId[o.id] = o; });
     var anchor = d.anchor && d.anchor.address ? d.anchor : null;
     var markers = initMap(pts, opts, anchor);
     var dir = dirSheet(opts, anchor);
     wire(opts, state, markers);
+    paintRanks();
 
     function paintStars(id) {
       var el = document.getElementById('o-' + id);
@@ -148,6 +156,89 @@
       var c = document.getElementById('ratedChip');
       if (c) c.textContent = n + ' of ' + opts.length + ' rated';
     }
+    function label(o) { return o.community + (o.unit ? ' #' + o.unit : ''); }
+    function ranked() {
+      return opts.filter(function (o) { return state[o.id].rank; }).sort(function (a, b) { return state[a.id].rank - state[b.id].rank; });
+    }
+    function paintRanks() {
+      opts.forEach(function (o) {
+        var el = document.getElementById('o-' + o.id);
+        var r = state[o.id].rank;
+        var b = el.querySelector('.myrank');
+        b.hidden = !r; b.textContent = r ? 'Your #' + r : '';
+        el.querySelectorAll('[data-pick]').forEach(function (p) {
+          var on = Number(p.getAttribute('data-pick')) === r;
+          p.classList.toggle('on', on); p.setAttribute('aria-pressed', String(on));
+        });
+      });
+      var list = ranked();
+      var ol = document.getElementById('rankList'), hint = document.getElementById('rankHint'), chip = document.getElementById('rankChip');
+      if (chip) { chip.textContent = list.length ? 'Your #1: ' + list[0].community : ''; chip.hidden = !list.length; }
+      if (!ol) return;
+      var top = list.filter(function (o) { return state[o.id].rank <= 3; });
+      ol.innerHTML = list.map(function (o) {
+        return '<li><b>#' + state[o.id].rank + '</b><button type="button" data-goto="' + o.id + '">' + esc(label(o)) + '</button></li>';
+      }).join('');
+      ol.hidden = !list.length;
+      hint.className = '';
+      hint.textContent = !list.length
+        ? 'Tap #1, #2 or #3 on the apartments you like most, or rank the whole list. Your favorites tell me where to start tours.'
+        : (top.length < 3 && list.length < opts.length ? 'Pick ' + (3 - top.length) + ' more for your top 3, or rank the whole list.' : 'Change it anytime. It saves as you go.');
+      document.getElementById('rankAll').textContent = list.length === opts.length ? 'Reorder my ranking' : 'Rank them all';
+    }
+    function saveRanks(changes) {
+      return fetch('/api/shortlist-rank', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ c: code, ranks: changes }) })
+        .then(function (r) { if (!r.ok) throw 0; })
+        .catch(function () { var st = document.getElementById('rankHint'); if (st) { st.textContent = 'Couldn\'t save your ranking. Check your connection and try again.'; st.className = 'err'; } });
+    }
+    function pick(id, k) {
+      var changes = {};
+      var old = state[id].rank;
+      if (old === k) { state[id].rank = null; changes[id] = null; }
+      else {
+        var other = opts.filter(function (o) { return o.id !== id && state[o.id].rank === k; })[0];
+        if (other) { state[other.id].rank = old || null; changes[other.id] = old || null; }
+        state[id].rank = k; changes[id] = k;
+      }
+      paintRanks(); saveRanks(changes);
+    }
+    // "Rank them all": a sheet listing every option with up/down buttons (easier than dragging on a phone).
+    var rs = document.getElementById('rank');
+    var order = [];
+    function paintSheet() {
+      rs.querySelector('ol').innerHTML = order.map(function (id, i) {
+        return '<li><b>' + (i + 1) + '</b><span>' + esc(label(byId[id])) + '<small>' + esc(byId[id].area || '') + '</small></span>'
+          + '<button type="button" data-mv="-1" data-id="' + id + '" aria-label="Move ' + esc(byId[id].community) + ' up"' + (i === 0 ? ' disabled' : '') + '>↑</button>'
+          + '<button type="button" data-mv="1" data-id="' + id + '" aria-label="Move ' + esc(byId[id].community) + ' down"' + (i === order.length - 1 ? ' disabled' : '') + '>↓</button></li>';
+      }).join('');
+    }
+    function openSheet() {
+      var r = ranked().map(function (o) { return o.id; });
+      order = r.concat(opts.filter(function (o) { return r.indexOf(o.id) < 0; }).map(function (o) { return o.id; }));
+      paintSheet(); rs.classList.add('on'); document.body.style.overflow = 'hidden';
+    }
+    function closeSheet() { rs.classList.remove('on'); document.body.style.overflow = ''; }
+    if (rs) rs.addEventListener('click', function (e) {
+      var t = e.target.closest('button');
+      if (e.target === rs || (t && t.classList.contains('x'))) { closeSheet(); return; }
+      if (!t) return;
+      if (t.hasAttribute('data-mv')) {
+        var i = order.indexOf(t.getAttribute('data-id')), j = i + Number(t.getAttribute('data-mv'));
+        if (j < 0 || j >= order.length) return;
+        var moved = order[i]; order[i] = order[j]; order[j] = moved;
+        paintSheet();
+        var nb = rs.querySelector('[data-id="' + moved + '"][data-mv="' + t.getAttribute('data-mv') + '"]');
+        if (nb && !nb.disabled) nb.focus();
+        return;
+      }
+      if (t.classList.contains('keep')) {
+        var changes = {};
+        order.forEach(function (id, n) { state[id].rank = n + 1; changes[id] = n + 1; });
+        paintRanks(); saveRanks(changes); closeSheet();
+        var h = document.getElementById('rankHint'); if (h) h.textContent = 'Ranking saved. Change it anytime.';
+      }
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && rs && rs.classList.contains('on')) closeSheet(); });
     function save(id, rating, notes) {
       var el = document.getElementById('o-' + id);
       var st = el.querySelector('.status');
@@ -170,6 +261,9 @@
           art.querySelectorAll('.thumbs button').forEach(function (b) { b.classList.toggle('on', b === t); });
           return;
         }
+        if (t.hasAttribute('data-pick')) { pick(id, Number(t.getAttribute('data-pick'))); return; }
+        if (t.hasAttribute('data-goto')) { document.getElementById('o-' + t.getAttribute('data-goto')).scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+        if (t.id === 'rankAll') { openSheet(); return; }
         if (t.hasAttribute('data-map')) { focusMap(id, true); return; }
         if (t.hasAttribute('data-dir')) { dir.open(id); return; }
         if (t.hasAttribute('data-star')) {
