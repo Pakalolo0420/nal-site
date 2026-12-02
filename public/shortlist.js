@@ -5,7 +5,7 @@
   // Google Maps browser key. Public by design (every Maps site ships its key); it's locked to this site's
   // addresses in Google Cloud, so it can't be used anywhere else. Blank = OpenStreetMap map + Directions opens Google Maps.
   var MAPS_KEY = 'AIzaSyCX7Qno9SLGaUUoiqmDoKBUzfF4QjgU50o';
-  var INTRO = 'Here are the apartments I picked for you. Rate each one and leave a note. It helps me narrow the list and line up tours.';
+  var INTRO = "Here are the apartments I picked out for you! Feel free to rate any that catch your eye and leave a quick note on what you like (or don't). We'll go over them together when we chat and line up tours from there.";
   var code = (location.pathname.match(/\/s\/([A-Za-z0-9]{14})\/?$/) || [])[1] || new URLSearchParams(location.search).get('c') || '';
   var app = document.getElementById('app');
   var loader = document.getElementById('loader');
