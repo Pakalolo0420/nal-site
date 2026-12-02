@@ -17,6 +17,7 @@ export const F = {
   lng: 'fldGHKjIwsgbRnt2F', photos: 'fld5MNjSxlbvwDoET', planImg: 'fldIesFhLBKAznL2g',
   features: 'fldte4RtPGNtHEfxZ', amenities: 'fldopgL80IkKNX68D', website: 'fldUrKNbK6ixfVnKs',
   myNotes: 'fldV3AQHNVPaf17MJ', rating: 'fld8MvMLmx1dTEbBF', clientNotes: 'fldeWgraZ2VS5B5kQ',
+  clientRank: 'fldbFFPor6pp2s4Y9',
 };
 export const LEAD_NAME = 'fld8u0JKJLcMhderA';
 export const LEAD_SUMMARY = 'fldHhUB2avEigfD5M';
