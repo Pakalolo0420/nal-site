@@ -6,3 +6,6 @@
   NODE_VERSION = "22"
   # Test mode: noindex + TEST-tagged lead form. Set NAL_TEST = "0" only at cutover.
   NAL_TEST = "1"
+  # Google Maps browser key in public/shortlist.js is public by design (locked to our domains in
+  # Google Cloud). Tell Netlify's secret scanner it's expected so deploys aren't blocked (Andres, Dec 1).
+  SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES = "AIzaSyCX7Qno9SLGaUUoiqmDoKBUzfF4QjgU50o"
