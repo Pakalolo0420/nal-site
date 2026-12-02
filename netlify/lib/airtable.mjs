@@ -21,6 +21,9 @@ export const F = {
 export const LEAD_NAME = 'fld8u0JKJLcMhderA';
 export const LEAD_SUMMARY = 'fldHhUB2avEigfD5M';
 export const LEAD_ASOF = 'fldL2rKLe5NWXu5mC';
+export const LEAD_ANCHOR = 'fld9g7ug6bSRyGqx1'; // Anchor Address
+export const LEAD_ANCHOR_LABEL = 'fld0Gdg1Ly8keBW6k'; // Anchor Label
+export const LEAD_WORK = 'fldLdn9Onhs4Tl9gO'; // Work (employer); fallback starting point
 export const OPT_LEADCODE = 'fld8N6JTEmLpnffos';
 export const OPT_RATED_AT = 'fldibcywupvDNEu4t';
 
