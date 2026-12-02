@@ -38,7 +38,7 @@ export default async (req) => {
         pets: g('pets'), available: g('available'), area: g('area'), address: g('address'),
         lat: g('lat'), lng: g('lng'), photos: att(g('photos')), plans: att(g('planImg')),
         features: g('features'), amenities: g('amenities'), website: g('website'),
-        myNotes: g('myNotes'), rating: g('rating') || 0, clientNotes: g('clientNotes') || '',
+        myNotes: g('myNotes'), rating: g('rating') || 0, clientNotes: g('clientNotes') || '', clientRank: g('clientRank') || null,
       };
     });
     // Directions starting point: the Anchor Address if set, otherwise the client's workplace.
