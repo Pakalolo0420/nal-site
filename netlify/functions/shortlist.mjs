@@ -50,7 +50,7 @@ export default async (req) => {
       : work && !/remote/i.test(work) ? { label: work, address: `${work}, Nashville, TN` } : null;
     return json({ anchor, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
   } catch (e) {
-    return json({ error: 'unavailable' }, 503);
+    return json({ error: 'unavailable', detail: String(e && e.message || '') }, 503);
   }
 };
 
