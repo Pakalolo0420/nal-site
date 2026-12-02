@@ -55,11 +55,17 @@
     return '<div class="q"><div class="t">' + esc(title) + '</div><div class="rows">' + rows + '</div><div class="tot"><div class="v">' + esc(total) + '</div><div class="l">' + esc(totalLabel) + '</div></div>' + (foot ? '<p class="foot">' + esc(foot) + '</p>' : '') + '</div>';
   }
 
+  var BUDGET = null;
   function card(o, i) {
     var fees = o.fees || 0, term = o.term || 12;
     var conc = (o.monthsFree || 0) > 0 || (o.dollarsOff || 0) > 0;
     var concMo = o.rent ? (o.rent * (o.monthsFree || 0) + (o.dollarsOff || 0)) / term : 0;
     var eff = o.rent != null ? o.rent + fees - concMo : null;
+    var ul = feeLines(o.utilDetail), utils = o.utils || ul.reduce(function (a, b) { return a + b.amt; }, 0);
+    var total = eff != null ? eff + utils : null;
+    var fits = lines(o.fitsYou);
+    var overNote = BUDGET && o.rent != null && o.rent > BUDGET && eff != null && eff <= BUDGET
+      ? 'Listed rent is above your ' + money(BUDGET) + ' budget, but with the special spread over the ' + term + '-month lease, rent + required fees work out to about ' + money(eff) + ' a month.' : '';
     var fl = feeLines(o.feeText);
     var flSum = fl.reduce(function (a, b) { return a + b.amt; }, 0);
     var otherFees = fees && fees - flSum > 0.5 ? fees - flSum : 0;
@@ -81,10 +87,11 @@
     h += '<div class="body"><div class="head"><span class="num">' + i + '</span><div><h2>' + esc(o.community) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div><span class="myrank" hidden></span>';
     if (specs.length) h += '<div class="pills">' + specs.map(function (x) { return '<span class="pill">' + esc(x) + '</span>'; }).join('') + '</div>';
     h += '</div>';
-    h += '<div class="tiles"><div class="tile"><div class="l">Listed rent</div><div class="v">' + (money(o.rent) || 'Ask') + '</div></div><div class="tile st"><div class="l">Est. monthly</div><div class="v">' + (money(eff) || 'Ask') + '</div></div></div>';
+    h += '<div class="tiles"><div class="tile"><div class="l">Listed rent</div><div class="v">' + (money(o.rent) || 'Ask') + '</div></div><div class="tile st"><div class="l">Est. total / month</div><div class="v">' + (money(total) || 'Ask') + '</div></div></div>';
     h += '<div class="lease"><div class="pills"><span class="pill">' + term + '-month lease</span>' + (fees ? '<span class="pill">+ ' + money2(fees) + '/mo required fees</span>' : '') + (o.special ? '<span class="pill sp">' + esc(o.special) + '</span>' : '') + '</div>';
-    h += '<p class="fine">' + (conc || fees ? 'Est. monthly is the rent' + (conc ? ' with the special spread over the ' + term + '-month lease' : '') + (fees ? ' plus required monthly fees' : '') + '. An estimate, not a quote.' : 'No required monthly fees or specials on file. An estimate, not a quote.') + '</p></div>';
+    h += '<p class="fine">Est. total is the rent' + (conc ? ' with the special spread over the ' + term + '-month lease' : '') + (fees ? ', required monthly fees' : '') + (utils ? (fees ? ',' : '') + ' and average utilities' : '') + '. An estimate, not a quote.</p>' + (overNote ? '<p class="bnote">' + esc(overNote) + '</p>' : '') + '</div>';
     if (o.available) h += '<div class="pills"><span class="pill ol">Available ' + esc(date(o.available)) + '</span></div>';
+    if (fits.length) h += '<div class="fits"><div class="l">Why it fits you</div><div class="tags">' + fits.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div></div>';
     if (o.myNotes) h += '<div class="take"><div class="l">Andres\'s take</div><p>' + esc(o.myNotes) + '</p></div>';
     h += '<div class="btns"><button type="button" class="btn" data-map="' + o.id + '">Show on map</button><button type="button" class="btn" data-dir="' + o.id + '">Directions</button>' + (o.website ? '<a class="btn" href="' + esc(o.website) + '" target="_blank" rel="noopener">Community website ↗</a>' : '') + '</div></div>';
     if (o.plans.length) {
@@ -95,13 +102,15 @@
     var monthly = quoteRow('Rent', o.rent != null ? money2(o.rent) : 'Ask', term + '-month lease')
       + fl.map(function (f) { return quoteRow(f.label, money2(f.amt), 'Required'); }).join('')
       + (otherFees > 0 ? quoteRow('Other required fees', money2(otherFees)) : '')
-      + (concMo > 0 ? quoteRow('Special, averaged monthly', '−' + money2(Math.round(concMo)), o.special || '', true) : '');
+      + (concMo > 0 ? quoteRow('Special, averaged monthly', '−' + money2(Math.round(concMo)), o.special || '', true) : '')
+      + ul.map(function (f) { return quoteRow(f.label, money2(f.amt), 'Est. average'); }).join('')
+      + (utils && !ul.length ? quoteRow('Utilities', money2(utils), 'Est. average') : '');
     var movein = quoteRow('First month (rent + required fees)', firstMonth != null ? money2(firstMonth) : 'Ask', 'Prorated if you move in mid-month')
       + quoteRow('Application fee', o.appFee != null ? money2(o.appFee) : 'Ask me')
       + quoteRow('Admin fee', o.adminFee != null ? money2(o.adminFee) : 'Ask me')
       + quoteRow('Security deposit', o.deposit != null ? money2(o.deposit) : 'Pending');
     h += '<div class="more"><button type="button" aria-expanded="false"><span>What to expect: costs, pets &amp; features</span><b aria-hidden="true">+</b></button><div class="in"><div class="grid2">'
-      + quoteCard('Monthly charges', monthly, eff != null ? money2(Math.round(eff * 100) / 100) : 'Ask me', 'est. per month')
+      + quoteCard('Monthly costs', monthly, total != null ? money2(Math.round(total * 100) / 100) : 'Ask me', 'est. total per month', utils ? 'Utilities are averages for this size home; your own use decides the real bill.' : '')
       + quoteCard('Move-in charges', movein, due != null ? money2(due) : 'Ask me', 'est. due at move-in', o.deposit == null ? 'Deposit depends on screening and is confirmed when you apply.' : 'Exact move-in costs are confirmed by the community when you apply.')
       + '</div><div class="grid2"><div class="box"><div class="t">Pets</div><p>' + esc(o.pets || 'Ask me about pet rent, fees and breed rules.') + '</p></div><div class="box"><div class="t">Features</div>'
       + (tags.length ? '<div class="tags">' + tags.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>' : '<p>Ask me for the full feature and amenity list.</p>')
@@ -118,6 +127,7 @@
 
   function render(d) {
     var opts = d.options || [];
+    BUDGET = d.budget || null;
     document.title = (d.client ? d.client + '\'s' : 'Your') + ' apartment shortlist · Nashville Apartment Locators';
     var rated = opts.filter(function (o) { return o.rating > 0; }).length;
     var h = '<header class="hero"><div class="wrap"><img class="logo" src="https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email-w480.jpg" alt="Nashville Apartment Locators">'
