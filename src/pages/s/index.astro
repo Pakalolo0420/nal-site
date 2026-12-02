@@ -159,12 +159,27 @@ const LOGO = 'https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email
     #dir .row{display:flex;gap:8px}
     #dir input{flex:1;min-width:0;min-height:44px;border:1px solid var(--linen);border-radius:12px;padding:0 12px;font:inherit;font-size:16px}
     #dir .go{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--navy);color:#fff;font-weight:700}
+    #dir .body{overflow-y:auto;flex:none}
+    #dir .when{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 10px;align-items:center}
+    #dir .when[hidden]{display:none}
+    #dir .seg{display:flex;border:1px solid var(--linen);border-radius:999px;overflow:hidden}
+    #dir .seg button{min-height:38px;padding:0 12px;border:0;background:#fff;color:var(--navy);font-size:13px;font-weight:500}
+    #dir .seg button.on{background:var(--navy);color:#fff}
+    #dir select{min-height:38px;border:1px solid var(--linen);border-radius:999px;padding:0 10px;background:#fff;color:var(--navy);font:inherit;font-size:14px}
+    #dir .res{padding:0 16px 10px;text-align:center;font-size:14px;line-height:1.5}
+    #dir .res:empty{display:none}
+    #dir .res .big{font-family:var(--serif);font-size:24px;color:var(--navy)}
+    #dir .res .big small{font-family:var(--sans,inherit);font-size:14px;color:var(--muted)}
+    #dir .res .muted,#dir .muted{color:var(--muted);font-size:13px}
+    #dirmap{width:100%;height:46vh;min-height:260px}
+    #dirmap[hidden]{display:none}
     #dir .modes{display:flex;gap:6px;padding:10px 16px}
     #dir .modes button{flex:1;min-height:38px;border:1px solid var(--linen);border-radius:999px;background:#fff;color:var(--navy);font-size:13px;font-weight:500}
     #dir .modes button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
     #dir .hint{font-size:13px;color:var(--muted);text-align:center;margin:0 16px}
     #dir .hint:empty{display:none}
-    #dir iframe{border:0;width:100%;height:58vh;min-height:300px;display:block}
+    #dir iframe{border:0;width:100%;height:46vh;min-height:260px;display:block}
+    #dir iframe[hidden]{display:none}
     #dir .ext{display:block;text-align:center;padding:14px;font-size:14px;font-weight:500;color:var(--navy);border-top:1px solid var(--linen)}
     .empty h1{font-family:var(--serif);font-weight:500;color:var(--navy)}
   </style>
@@ -188,12 +203,21 @@ const LOGO = 'https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email
   <div id="dir" role="dialog" aria-modal="true" aria-label="Directions">
     <div class="sheet">
       <div class="top"><h2>Directions</h2><button type="button" class="x" aria-label="Close">×</button></div>
-      <label class="from"><span>From</span>
-        <div class="row"><input type="text" autocomplete="street-address" placeholder="Work, school or any address" /><button type="button" class="go">Go</button></div>
-      </label>
-      <div class="modes"><button type="button" data-mode="driving">Drive</button><button type="button" data-mode="transit">Transit</button><button type="button" data-mode="walking">Walk</button><button type="button" data-mode="bicycling">Bike</button></div>
-      <p class="hint"></p>
-      <iframe title="Route map" loading="lazy" referrerpolicy="strict-origin" allowfullscreen></iframe>
+      <div class="body">
+        <label class="from"><span>From</span>
+          <div class="row"><input type="text" autocomplete="street-address" placeholder="Work, school or any address" /><button type="button" class="go">Go</button></div>
+        </label>
+        <div class="modes"><button type="button" data-mode="DRIVE">Drive</button><button type="button" data-mode="TRANSIT">Transit</button><button type="button" data-mode="WALK">Walk</button><button type="button" data-mode="BICYCLE">Bike</button></div>
+        <div class="when">
+          <div class="seg"><button type="button" data-when="leave">Leave at</button><button type="button" data-when="arrive">Arrive by</button></div>
+          <select name="day" aria-label="Day"></select>
+          <select name="time" aria-label="Time"></select>
+        </div>
+        <p class="hint"></p>
+        <div class="res" aria-live="polite"></div>
+      </div>
+      <div id="dirmap" role="region" aria-label="Route map"></div>
+      <iframe title="Route map" loading="lazy" referrerpolicy="strict-origin" allowfullscreen hidden></iframe>
       <a class="ext" target="_blank" rel="noopener">Open in Google Maps ↗</a>
     </div>
   </div>
