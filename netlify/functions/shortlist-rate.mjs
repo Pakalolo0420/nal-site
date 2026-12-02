@@ -12,7 +12,7 @@ export default async (req) => {
   const notes = String(b.notes ?? '').slice(0, 2000);
   if (!CODE_RE.test(code) || !/^rec[A-Za-z0-9]{14}$/.test(id)) return json({ error: 'not found' }, 404);
   try {
-    const rec = await at(`${OPTS}/${id}?returnFieldsByFieldId=true&fields[]=${OPT_LEADCODE}`);
+    const rec = await at(`${OPTS}/${id}?returnFieldsByFieldId=true`); // single-record GET takes no fields[] filter
     const codes = rec.fields?.[OPT_LEADCODE] || [];
     if (!codes.includes(code)) return json({ error: 'not found' }, 404);
     await at(`${OPTS}/${id}`, {
@@ -21,7 +21,7 @@ export default async (req) => {
     });
     return json({ ok: true });
   } catch (e) {
-    return json({ error: 'unavailable' }, 503);
+    return json({ error: 'unavailable', detail: String(e && e.message || '') }, 503);
   }
 };
 
