@@ -2,6 +2,9 @@
 // saves stars + notes through /api/shortlist-rate. Plain JS, no framework.
 (function () {
   'use strict';
+  // Google Maps browser key. Public by design (every Maps site ships its key); it's locked to this site's
+  // addresses in Google Cloud, so it can't be used anywhere else. Blank = OpenStreetMap map + Directions opens Google Maps.
+  var MAPS_KEY = 'AIzaSyCX7Qno9SLGaUUoiqmDoKBUzfF4QjgU50o';
   var INTRO = 'Here are the apartments I picked for you. Rate each one and leave a note. It helps me narrow the list and line up tours.';
   var code = (location.pathname.match(/\/s\/([A-Za-z0-9]{14})\/?$/) || [])[1] || new URLSearchParams(location.search).get('c') || '';
   var app = document.getElementById('app');
@@ -23,9 +26,9 @@
       return m ? { label: m[1].replace(/[:\-–]\s*$/, '').trim(), amt: Number(m[2].replace(/,/g, '')) } : null;
     }).filter(function (v) { return v && v.label; });
   }
-  function mapsLink(o) {
-    var q = o.address || (o.lat != null && o.lng != null ? o.lat + ',' + o.lng : o.community);
-    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+  function dirLink(origin, o, mode) {
+    var dest = o.address || (o.lat + ',' + o.lng);
+    return 'https://www.google.com/maps/dir/?api=1' + (origin ? '&origin=' + encodeURIComponent(origin) : '') + '&destination=' + encodeURIComponent(dest) + '&travelmode=' + (mode || 'driving');
   }
   function hideLoader() { loader.style.opacity = '0'; setTimeout(function () { loader.remove(); }, 400); }
   function fail(title, msg) {
@@ -82,7 +85,7 @@
     h += '<p class="fine">' + (conc || fees ? 'Est. monthly is the rent' + (conc ? ' with the special spread over the ' + term + '-month lease' : '') + (fees ? ' plus required monthly fees' : '') + '. An estimate, not a quote.' : 'No required monthly fees or specials on file. An estimate, not a quote.') + '</p></div>';
     if (o.available) h += '<div class="pills"><span class="pill ol">Available ' + esc(date(o.available)) + '</span></div>';
     if (o.myNotes) h += '<div class="take"><div class="l">Andres\'s take</div><p>' + esc(o.myNotes) + '</p></div>';
-    h += '<div class="btns"><button type="button" class="btn" data-map="' + o.id + '">Show on map</button><a class="btn" href="' + mapsLink(o) + '" target="_blank" rel="noopener">Directions ↗</a>' + (o.website ? '<a class="btn" href="' + esc(o.website) + '" target="_blank" rel="noopener">Community website ↗</a>' : '') + '</div></div>';
+    h += '<div class="btns"><button type="button" class="btn" data-map="' + o.id + '">Show on map</button><button type="button" class="btn" data-dir="' + o.id + '">Directions</button>' + (o.website ? '<a class="btn" href="' + esc(o.website) + '" target="_blank" rel="noopener">Community website ↗</a>' : '') + '</div></div>';
     if (o.plans.length) {
       h += '<div class="fp"><h3>Floor plan' + (o.plan ? ' · ' + esc(o.plan) : '') + '</h3><div class="row">' + o.plans.map(function (p) {
         return '<button type="button" data-zoom="' + esc(p.full) + '" aria-label="Enlarge floor plan"><img src="' + esc(p.src) + '" alt="' + esc(o.community) + ' floor plan" loading="lazy"></button>';
@@ -127,7 +130,9 @@
     hideLoader();
     var state = {};
     opts.forEach(function (o) { state[o.id] = { rating: o.rating, saved: o.clientNotes }; paintStars(o.id); });
-    var markers = initMap(pts, opts);
+    var anchor = d.anchor && d.anchor.address ? d.anchor : null;
+    var markers = initMap(pts, opts, anchor);
+    var dir = dirSheet(opts, anchor);
     wire(opts, state, markers);
 
     function paintStars(id) {
@@ -166,6 +171,7 @@
           return;
         }
         if (t.hasAttribute('data-map')) { focusMap(id, true); return; }
+        if (t.hasAttribute('data-dir')) { dir.open(id); return; }
         if (t.hasAttribute('data-star')) {
           var k = Number(t.getAttribute('data-star'));
           state[id].rating = state[id].rating === k ? 0 : k;
@@ -187,18 +193,65 @@
       });
     }
     function focusMap(id, scroll) {
-      var m = markers[id];
-      Object.keys(markers).forEach(function (k) { var el = markers[k].getElement(); if (el) el.firstChild.classList.toggle('on', k === id); });
-      if (m && window._map) window._map.setView(m.getLatLng(), Math.max(window._map.getZoom(), 14));
+      Object.keys(markers).forEach(function (k) { markers[k].on(k === id); });
+      if (markers[id]) markers[id].center();
       if (scroll) document.getElementById('mapbox').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
-  function initMap(pts, opts) {
+  // Map: Google Maps when a key is set (falls back to OpenStreetMap if Google can't load), OSM otherwise.
+  // markers[id] = { on(bool), center() } so the rest of the page doesn't care which map is showing.
+  function initMap(pts, opts, anchor) {
     var markers = {};
-    if (!pts.length || !window.L) return markers;
+    if (!pts.length) return markers;
+    if (MAPS_KEY) {
+      loadGoogle().then(function () { googleMap(pts, opts, anchor, markers); }).catch(function () { osmMap(opts, markers); });
+    } else osmMap(opts, markers);
+    return markers;
+  }
+  function loadGoogle() {
+    if (window.google && window.google.maps) return Promise.resolve();
+    return new Promise(function (res, rej) {
+      window.__nalGm = res;
+      window.gm_authFailure = function () { rej(new Error('auth')); };
+      var sc = document.createElement('script');
+      sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(MAPS_KEY) + '&callback=__nalGm&loading=async';
+      sc.async = true;
+      sc.onerror = rej;
+      document.head.appendChild(sc);
+      setTimeout(function () { rej(new Error('timeout')); }, 10000);
+    });
+  }
+  function googleMap(pts, opts, anchor, markers) {
+    var g = google.maps;
+    var el = document.getElementById('map');
+    var map = new g.Map(el, { center: { lat: 36.1627, lng: -86.7816 }, zoom: 11, mapTypeControl: false, streetViewControl: false, fullscreenControl: true, gestureHandling: 'cooperative', clickableIcons: false });
+    var b = new g.LatLngBounds();
+    function pin(color, scale) { return { path: g.SymbolPath.CIRCLE, scale: scale, fillColor: color, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 }; }
+    opts.forEach(function (o, k) {
+      if (o.lat == null || o.lng == null) return;
+      var pos = { lat: o.lat, lng: o.lng };
+      var m = new g.Marker({ position: pos, map: map, title: o.community, label: { text: String(k + 1), color: '#ffffff', fontWeight: '700', fontSize: '13px' }, icon: pin('#B4513C', 14), zIndex: 10 });
+      m.addListener('click', function () { document.getElementById('o-' + o.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      markers[o.id] = {
+        on: function (yes) { m.setIcon(pin(yes ? '#1B2A4A' : '#B4513C', yes ? 16 : 14)); m.setZIndex(yes ? 20 : 10); },
+        center: function () { map.panTo(pos); if (map.getZoom() < 14) map.setZoom(14); },
+      };
+      b.extend(pos);
+    });
+    if (anchor) {
+      new g.Geocoder().geocode({ address: anchor.address }, function (r, st) {
+        if (st !== 'OK' || !r[0]) return;
+        var loc = r[0].geometry.location;
+        new g.Marker({ position: loc, map: map, title: anchor.label, label: { text: '★', color: '#ffffff', fontSize: '14px' }, icon: pin('#1B2A4A', 13), zIndex: 5 });
+        b.extend(loc); map.fitBounds(b, 48);
+      });
+    }
+    if (pts.length > 1) map.fitBounds(b, 48); else { map.setCenter({ lat: pts[0].lat, lng: pts[0].lng }); map.setZoom(14); }
+  }
+  function osmMap(opts, markers) {
+    if (!window.L) return;
     var map = L.map('map', { scrollWheelZoom: false });
-    window._map = map;
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       referrerPolicy: 'strict-origin', // OSM needs a referrer; send only the domain, never the client's /s/<code> path
@@ -209,11 +262,66 @@
       if (o.lat == null || o.lng == null) return;
       var m = L.marker([o.lat, o.lng], { title: o.community, icon: L.divIcon({ className: '', html: '<div class="pin">' + (k + 1) + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(map);
       m.on('click', function () { document.getElementById('o-' + o.id).scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-      markers[o.id] = m;
+      markers[o.id] = {
+        on: function (yes) { var e = m.getElement(); if (e) e.firstChild.classList.toggle('on', yes); },
+        center: function () { map.setView(m.getLatLng(), Math.max(map.getZoom(), 14)); },
+      };
       b.push([o.lat, o.lng]);
     });
     if (b.length > 1) map.fitBounds(b, { padding: [40, 40] }); else map.setView(b[0], 14);
-    return markers;
+  }
+
+  // Directions: a sheet on this page with Google's route from the client's starting point (anchor by default,
+  // editable; their own edit is remembered on this device). No key = straight to Google Maps instead.
+  function dirSheet(opts, anchor) {
+    var sh = document.getElementById('dir');
+    var byId = {}; opts.forEach(function (o) { byId[o.id] = o; });
+    var KEY = 'nal-origin-' + code;
+    var cur = null, mode = 'driving';
+    function stored() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+    function remember(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
+    var input = sh.querySelector('input');
+    var frame = sh.querySelector('iframe');
+    var ext = sh.querySelector('.ext');
+    var hint = sh.querySelector('.hint');
+    function origin() { return input.value.trim(); }
+    function draw() {
+      var o = byId[cur]; if (!o) return;
+      var dest = o.address || (o.lat + ',' + o.lng);
+      var from = origin();
+      frame.src = from
+        ? 'https://www.google.com/maps/embed/v1/directions?key=' + encodeURIComponent(MAPS_KEY) + '&origin=' + encodeURIComponent(from) + '&destination=' + encodeURIComponent(dest) + '&mode=' + mode
+        : 'https://www.google.com/maps/embed/v1/place?key=' + encodeURIComponent(MAPS_KEY) + '&q=' + encodeURIComponent(dest);
+      ext.href = dirLink(from, o, mode);
+      hint.textContent = from ? '' : 'Add a starting address to see the route and drive time.';
+      sh.querySelectorAll('[data-mode]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === mode); });
+    }
+    function close() { sh.classList.remove('on'); document.body.style.overflow = ''; frame.src = 'about:blank'; }
+    sh.addEventListener('click', function (e) {
+      var t = e.target.closest('button');
+      if (e.target === sh || (t && t.classList.contains('x'))) { close(); return; }
+      if (t && t.hasAttribute('data-mode')) { mode = t.getAttribute('data-mode'); draw(); return; }
+      if (t && t.classList.contains('go')) {
+        var isAnchor = !!anchor && origin() === anchor.address;
+        remember(isAnchor ? '' : origin());
+        sh.querySelector('label span').textContent = isAnchor ? 'From ' + anchor.label : 'From';
+        draw();
+      }
+    });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); sh.querySelector('.go').click(); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sh.classList.contains('on')) close(); });
+    return {
+      open: function (id) {
+        var o = byId[id]; if (!o) return;
+        if (!MAPS_KEY) { window.open(dirLink(stored() || (anchor && anchor.address) || '', o), '_blank', 'noopener'); return; }
+        cur = id;
+        sh.querySelector('h2').textContent = 'Directions to ' + o.community;
+        sh.querySelector('label span').textContent = anchor && !stored() ? 'From ' + anchor.label : 'From';
+        input.value = stored() || (anchor ? anchor.address : '');
+        sh.classList.add('on'); document.body.style.overflow = 'hidden';
+        draw();
+      },
+    };
   }
 
   var z = document.getElementById('zoom');
