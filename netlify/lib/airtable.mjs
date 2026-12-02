@@ -18,12 +18,14 @@ export const F = {
   features: 'fldte4RtPGNtHEfxZ', amenities: 'fldopgL80IkKNX68D', website: 'fldUrKNbK6ixfVnKs',
   myNotes: 'fldV3AQHNVPaf17MJ', rating: 'fld8MvMLmx1dTEbBF', clientNotes: 'fldeWgraZ2VS5B5kQ',
   clientRank: 'fldbFFPor6pp2s4Y9',
+  utils: 'fldHulNZBLx8q5ouA', utilDetail: 'fldfTyvz8d2X0u2If', fitsYou: 'fldDPgZH5yG5X8e3K',
 };
 export const LEAD_NAME = 'fld8u0JKJLcMhderA';
 export const LEAD_SUMMARY = 'fldHhUB2avEigfD5M';
 export const LEAD_ASOF = 'fldL2rKLe5NWXu5mC';
 export const LEAD_ANCHOR = 'fld9g7ug6bSRyGqx1'; // Anchor Address
 export const LEAD_ANCHOR_LABEL = 'fld0Gdg1Ly8keBW6k'; // Anchor Label
+export const LEAD_BUDGET = 'fldpI0P4GxnR52Kqx'; // Budget (all-in monthly the client wants to stay under)
 export const LEAD_WORK = 'fldLdn9Onhs4Tl9gO'; // Work (employer); fallback starting point
 export const OPT_LEADCODE = 'fld8N6JTEmLpnffos';
 export const OPT_RATED_AT = 'fldibcywupvDNEu4t';
