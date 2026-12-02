@@ -209,9 +209,11 @@
     } else osmMap(opts, markers);
     return markers;
   }
+  var gmP = null;
   function loadGoogle() {
-    if (window.google && window.google.maps) return Promise.resolve();
-    return new Promise(function (res, rej) {
+    if (window.google && window.google.maps && window.google.maps.Map) return Promise.resolve();
+    if (gmP) return gmP;
+    return (gmP = new Promise(function (res, rej) {
       window.__nalGm = res;
       window.gm_authFailure = function () { rej(new Error('auth')); };
       var sc = document.createElement('script');
@@ -220,7 +222,7 @@
       sc.onerror = rej;
       document.head.appendChild(sc);
       setTimeout(function () { rej(new Error('timeout')); }, 10000);
-    });
+    }));
   }
   function googleMap(pts, opts, anchor, markers) {
     var g = google.maps;
@@ -271,55 +273,164 @@
     if (b.length > 1) map.fitBounds(b, { padding: [40, 40] }); else map.setView(b[0], 14);
   }
 
-  // Directions: a sheet on this page with Google's route from the client's starting point (anchor by default,
-  // editable; their own edit is remembered on this device). No key = straight to Google Maps instead.
+  // Directions: a sheet on this page. Our own Google map + Routes API so the client can pick
+  // "Leave at" / "Arrive by" a day and time and see the drive time in that hour's traffic.
+  // Starting point = the lead's anchor (editable; their own edit is remembered on this device).
+  // If the route lookup fails (or the daily cap is hit), it falls back to Google's free embed (no times).
+  // No key at all = straight to Google Maps instead.
   function dirSheet(opts, anchor) {
     var sh = document.getElementById('dir');
     var byId = {}; opts.forEach(function (o) { byId[o.id] = o; });
     var KEY = 'nal-origin-' + code;
-    var cur = null, mode = 'driving';
+    var cur = null, mode = 'DRIVE', when = 'leave', map = null, line = null, pins = [], cache = {};
     function stored() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
     function remember(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
-    var input = sh.querySelector('input');
-    var frame = sh.querySelector('iframe');
-    var ext = sh.querySelector('.ext');
-    var hint = sh.querySelector('.hint');
+    var q = function (sel) { return sh.querySelector(sel); };
+    var input = q('input'), frame = q('iframe'), ext = q('.ext'), hint = q('.hint'), res = q('.res'), mapEl = q('#dirmap');
+    var daySel = q('select[name=day]'), timeSel = q('select[name=time]');
+    var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    // Day list: next 7 days, defaulting to the next weekday (commutes are what clients ask about).
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var defDay = 0;
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(today); d.setDate(d.getDate() + i);
+      var lab = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYS[d.getDay()] + ' ' + (d.getMonth() + 1) + '/' + d.getDate();
+      daySel.insertAdjacentHTML('beforeend', '<option value="' + i + '">' + lab + '</option>');
+      if (!defDay && i > 0 && d.getDay() > 0 && d.getDay() < 6) defDay = i;
+    }
+    daySel.value = String(defDay || 1);
+    for (var m = 5 * 60; m <= 22 * 60; m += 15) {
+      var h = Math.floor(m / 60), mm = m % 60;
+      timeSel.insertAdjacentHTML('beforeend', '<option value="' + m + '">' + ((h + 11) % 12 + 1) + ':' + (mm < 10 ? '0' : '') + mm + (h < 12 ? ' AM' : ' PM') + '</option>');
+    }
+    timeSel.value = String(8 * 60);
+    function chosen() {
+      var d = new Date(today); d.setDate(d.getDate() + Number(daySel.value));
+      d.setMinutes(Number(timeSel.value));
+      if (d.getTime() < Date.now() + 60000) d = new Date(Date.now() + 5 * 60000); // Google needs a future time
+      return d;
+    }
+    function clock(d) { return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+    function mins(sec) { var m = Math.round(sec / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' hr ' + (m % 60 ? (m % 60) + ' min' : ''); }
+    function secs(x) { return Number(String(x || '0').replace('s', '')); }
     function origin() { return input.value.trim(); }
+    function dest(o) { return o.lat != null && o.lng != null ? { location: { latLng: { latitude: o.lat, longitude: o.lng } } } : { address: o.address }; }
+    function decode(str) {
+      var pts = [], idx = 0, lat = 0, lng = 0;
+      while (idx < str.length) {
+        var b, sh2 = 0, r = 0;
+        do { b = str.charCodeAt(idx++) - 63; r |= (b & 31) << sh2; sh2 += 5; } while (b >= 32);
+        lat += r & 1 ? ~(r >> 1) : r >> 1;
+        sh2 = 0; r = 0;
+        do { b = str.charCodeAt(idx++) - 63; r |= (b & 31) << sh2; sh2 += 5; } while (b >= 32);
+        lng += r & 1 ? ~(r >> 1) : r >> 1;
+        pts.push({ lat: lat / 1e5, lng: lng / 1e5 });
+      }
+      return pts;
+    }
+    function route(body) {
+      var k = JSON.stringify(body);
+      if (cache[k]) return Promise.resolve(cache[k]);
+      return fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': MAPS_KEY, 'X-Goog-FieldMask': 'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline' },
+        body: k,
+      }).then(function (r) { if (!r.ok) throw new Error('routes ' + r.status); return r.json(); })
+        .then(function (j) { var rt = j.routes && j.routes[0]; if (!rt) throw new Error('no route'); cache[k] = rt; return rt; });
+    }
+    function body(o, extra) {
+      var b = { origin: { address: origin() }, destination: dest(o), travelMode: mode, languageCode: 'en-US', units: 'IMPERIAL' };
+      if (mode === 'DRIVE') b.routingPreference = 'TRAFFIC_AWARE';
+      for (var k in extra) b[k] = extra[k];
+      return b;
+    }
+    function drawRoute(rt) {
+      var g = google.maps;
+      if (!map) map = new g.Map(mapEl, { mapTypeControl: false, streetViewControl: false, fullscreenControl: false, gestureHandling: 'cooperative', clickableIcons: false });
+      if (line) line.setMap(null);
+      pins.forEach(function (p) { p.setMap(null); }); pins = [];
+      var path = decode(rt.polyline.encodedPolyline);
+      line = new g.Polyline({ path: path, map: map, strokeColor: '#1B2A4A', strokeOpacity: 0.9, strokeWeight: 5 });
+      var dot = function (pos, color, label) { return new g.Marker({ position: pos, map: map, label: { text: label, color: '#fff', fontWeight: '700', fontSize: '12px' }, icon: { path: g.SymbolPath.CIRCLE, scale: 12, fillColor: color, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } }); };
+      pins.push(dot(path[0], '#1B2A4A', 'A'), dot(path[path.length - 1], '#B4513C', 'B'));
+      var b = new g.LatLngBounds(); path.forEach(function (p) { b.extend(p); }); map.fitBounds(b, 40);
+    }
+    function showEmbed(o) {
+      mapEl.hidden = true; frame.hidden = false;
+      var gm = { DRIVE: 'driving', TRANSIT: 'transit', WALK: 'walking', BICYCLE: 'bicycling' }[mode];
+      frame.src = 'https://www.google.com/maps/embed/v1/directions?key=' + encodeURIComponent(MAPS_KEY) + '&origin=' + encodeURIComponent(origin()) + '&destination=' + encodeURIComponent(o.address || (o.lat + ',' + o.lng)) + '&mode=' + gm;
+    }
+    var seq = 0;
     function draw() {
       var o = byId[cur]; if (!o) return;
-      var dest = o.address || (o.lat + ',' + o.lng);
-      var from = origin();
-      frame.src = from
-        ? 'https://www.google.com/maps/embed/v1/directions?key=' + encodeURIComponent(MAPS_KEY) + '&origin=' + encodeURIComponent(from) + '&destination=' + encodeURIComponent(dest) + '&mode=' + mode
-        : 'https://www.google.com/maps/embed/v1/place?key=' + encodeURIComponent(MAPS_KEY) + '&q=' + encodeURIComponent(dest);
-      ext.href = dirLink(from, o, mode);
-      hint.textContent = from ? '' : 'Add a starting address to see the route and drive time.';
+      var timed = mode === 'DRIVE' || mode === 'TRANSIT';
+      q('.when').hidden = !timed;
       sh.querySelectorAll('[data-mode]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === mode); });
+      sh.querySelectorAll('[data-when]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-when') === when); });
+      var gm = { DRIVE: 'driving', TRANSIT: 'transit', WALK: 'walking', BICYCLE: 'bicycling' }[mode];
+      ext.href = dirLink(origin(), o, gm);
+      if (!origin()) { hint.textContent = 'Add a starting address to see the route and travel time.'; res.innerHTML = ''; return; }
+      hint.textContent = '';
+      res.innerHTML = '<span class="muted">Checking the route…</span>';
+      var my = ++seq, t = chosen();
+      var go;
+      if (!timed) go = route(body(o, {})).then(function (rt) { return { rt: rt }; });
+      else if (when === 'leave') go = route(body(o, { departureTime: t.toISOString() })).then(function (rt) { return { rt: rt, leave: t }; });
+      else if (mode === 'TRANSIT') go = route(body(o, { arrivalTime: t.toISOString() })).then(function (rt) { return { rt: rt, arrive: t }; });
+      else {
+        // Driving "arrive by": guess a departure, then refine once with the traffic time it returns.
+        var guess = new Date(Math.max(t.getTime() - 30 * 60000, Date.now() + 5 * 60000));
+        go = route(body(o, { departureTime: guess.toISOString() })).then(function (r1) {
+          var dep = new Date(Math.max(t.getTime() - secs(r1.duration) * 1000, Date.now() + 5 * 60000));
+          return route(body(o, { departureTime: dep.toISOString() })).then(function (rt) { return { rt: rt, arrive: t, leave: dep }; });
+        });
+      }
+      go.then(function (r) {
+        if (my !== seq) return;
+        mapEl.hidden = false; frame.hidden = true; frame.src = 'about:blank';
+        var rt = r.rt, dur = secs(rt.duration), stat = secs(rt.staticDuration);
+        var mi = rt.distanceMeters ? (rt.distanceMeters / 1609.34).toFixed(1) + ' mi' : '';
+        var icon = { DRIVE: '🚗', TRANSIT: '🚌', WALK: '🚶', BICYCLE: '🚲' }[mode];
+        var h = '<div class="big">' + icon + ' ' + mins(dur) + (mi ? ' <small>· ' + mi + '</small>' : '') + '</div>';
+        if (mode === 'DRIVE' && r.arrive) h += '<div>Leave by <b>' + clock(new Date(r.arrive.getTime() - dur * 1000)) + '</b> to arrive at ' + clock(r.arrive) + '</div>';
+        else if (r.leave) h += '<div>Leave ' + clock(r.leave) + ' → arrive about <b>' + clock(new Date(r.leave.getTime() + dur * 1000)) + '</b></div>';
+        else if (r.arrive) h += '<div>Arrive by ' + clock(r.arrive) + '</div>';
+        if (mode === 'DRIVE' && stat && Math.abs(stat - dur) >= 120) h += '<div class="muted">' + mins(stat) + ' with no traffic</div>';
+        res.innerHTML = h;
+        drawRoute(rt);
+      }).catch(function () {
+        if (my !== seq) return;
+        res.innerHTML = '<span class="muted">Live travel times aren\'t available right now. Here\'s the route.</span>';
+        showEmbed(o);
+      });
     }
     function close() { sh.classList.remove('on'); document.body.style.overflow = ''; frame.src = 'about:blank'; }
     sh.addEventListener('click', function (e) {
       var t = e.target.closest('button');
       if (e.target === sh || (t && t.classList.contains('x'))) { close(); return; }
       if (t && t.hasAttribute('data-mode')) { mode = t.getAttribute('data-mode'); draw(); return; }
+      if (t && t.hasAttribute('data-when')) { when = t.getAttribute('data-when'); timeSel.value = String((when === 'arrive' ? 9 : 8) * 60); draw(); return; }
       if (t && t.classList.contains('go')) {
         var isAnchor = !!anchor && origin() === anchor.address;
         remember(isAnchor ? '' : origin());
-        sh.querySelector('label span').textContent = isAnchor ? 'From ' + anchor.label : 'From';
+        q('label span').textContent = isAnchor ? 'From ' + anchor.label : 'From';
         draw();
       }
     });
-    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); sh.querySelector('.go').click(); } });
+    daySel.addEventListener('change', draw);
+    timeSel.addEventListener('change', draw);
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); q('.go').click(); } });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sh.classList.contains('on')) close(); });
     return {
       open: function (id) {
         var o = byId[id]; if (!o) return;
         if (!MAPS_KEY) { window.open(dirLink(stored() || (anchor && anchor.address) || '', o), '_blank', 'noopener'); return; }
         cur = id;
-        sh.querySelector('h2').textContent = 'Directions to ' + o.community;
-        sh.querySelector('label span').textContent = anchor && !stored() ? 'From ' + anchor.label : 'From';
+        q('h2').textContent = 'Directions to ' + o.community;
+        q('label span').textContent = anchor && !stored() ? 'From ' + anchor.label : 'From';
         input.value = stored() || (anchor ? anchor.address : '');
         sh.classList.add('on'); document.body.style.overflow = 'hidden';
-        draw();
+        loadGoogle().then(draw).catch(function () { showEmbed(o); });
       },
     };
   }
