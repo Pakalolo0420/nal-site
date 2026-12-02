@@ -1,5 +1,5 @@
 // GET /api/shortlist?c=<code>  → the client's first name, summary and the apartments marked Show.
-import { at, json, F, LEADS, OPTS, CODE_RE, LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK } from '../lib/airtable.mjs';
+import { at, json, F, LEADS, OPTS, CODE_RE, LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK, LEAD_BUDGET } from '../lib/airtable.mjs';
 
 const att = (a) => (Array.isArray(a) ? a : []).filter((x) => /^image\//.test(x.type || 'image/')).map((x) => ({
   src: x.thumbnails?.large?.url || x.url,
@@ -11,7 +11,7 @@ export default async (req) => {
   if (!CODE_RE.test(code)) return json({ error: 'not found' }, 404);
   try {
     const lq = new URLSearchParams({ filterByFormula: `{Shortlist Code}='${code}'`, maxRecords: '1', returnFieldsByFieldId: 'true' });
-    [LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK].forEach((f) => lq.append('fields[]', f));
+    [LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK, LEAD_BUDGET].forEach((f) => lq.append('fields[]', f));
     const leads = await at(`${LEADS}?${lq}`);
     const lead = leads.records?.[0];
     if (!lead) return json({ error: 'not found' }, 404);
@@ -39,6 +39,7 @@ export default async (req) => {
         lat: g('lat'), lng: g('lng'), photos: att(g('photos')), plans: att(g('planImg')),
         features: g('features'), amenities: g('amenities'), website: g('website'),
         myNotes: g('myNotes'), rating: g('rating') || 0, clientNotes: g('clientNotes') || '', clientRank: g('clientRank') || null,
+        utils: g('utils'), utilDetail: g('utilDetail'), fitsYou: g('fitsYou'),
       };
     });
     // Directions starting point: the Anchor Address if set, otherwise the client's workplace.
@@ -48,7 +49,8 @@ export default async (req) => {
     const anchor = aAddr
       ? { label: String(lf[LEAD_ANCHOR_LABEL] || '').trim() || 'Your anchor', address: aAddr }
       : work && !/remote/i.test(work) ? { label: work, address: `${work}, Nashville, TN` } : null;
-    return json({ anchor, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
+    const budget = Number(lf[LEAD_BUDGET]) || null;
+    return json({ anchor, budget, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
   } catch (e) {
     return json({ error: 'unavailable', detail: String(e && e.message || '') }, 503);
   }
