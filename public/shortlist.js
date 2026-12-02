@@ -201,6 +201,7 @@
     window._map = map;
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
+      referrerPolicy: 'strict-origin', // OSM needs a referrer; send only the domain, never the client's /s/<code> path
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
     var b = [];
