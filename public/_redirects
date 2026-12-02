@@ -1,3 +1,15 @@
+# nashapts.com, Phase 1 (Dec 1, 2026): only the client shortlist pages live here for now.
+# Everything a shortlist page needs is served by Netlify; every other path goes to FYNA exactly as before.
+# 302 (temporary) on purpose: at full launch these lines are removed and nashapts.com serves the whole site.
+# (www.nashapts.com is a domain alias, so Netlify sends it to nashapts.com first.)
+https://nashapts.com/s/*          /s/index.html          200!
+https://nashapts.com/api/*        /api/:splat            200!
+https://nashapts.com/vendor/*     /vendor/:splat         200!
+https://nashapts.com/assets/*     /assets/:splat         200!
+https://nashapts.com/shortlist.js /shortlist.js          200!
+https://nashapts.com/favicon.svg  /favicon.svg           200!
+https://nashapts.com/*            https://findyournashvilleapartment.com/:splat  302!
+
 # Old Squarespace URL mappings (301), kept from findyournashvilleapartment.com
 /ourservice          /how-it-works        301
 /aboutme             /about               301
