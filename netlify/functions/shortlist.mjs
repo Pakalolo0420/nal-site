@@ -1,5 +1,5 @@
 // GET /api/shortlist?c=<code>  → the client's first name, summary and the apartments marked Show.
-import { at, json, F, LEADS, OPTS, CODE_RE, LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF } from '../lib/airtable.mjs';
+import { at, json, F, LEADS, OPTS, CODE_RE, LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK } from '../lib/airtable.mjs';
 
 const att = (a) => (Array.isArray(a) ? a : []).filter((x) => /^image\//.test(x.type || 'image/')).map((x) => ({
   src: x.thumbnails?.large?.url || x.url,
@@ -11,7 +11,7 @@ export default async (req) => {
   if (!CODE_RE.test(code)) return json({ error: 'not found' }, 404);
   try {
     const lq = new URLSearchParams({ filterByFormula: `{Shortlist Code}='${code}'`, maxRecords: '1', returnFieldsByFieldId: 'true' });
-    [LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF].forEach((f) => lq.append('fields[]', f));
+    [LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK].forEach((f) => lq.append('fields[]', f));
     const leads = await at(`${LEADS}?${lq}`);
     const lead = leads.records?.[0];
     if (!lead) return json({ error: 'not found' }, 404);
@@ -41,7 +41,14 @@ export default async (req) => {
         myNotes: g('myNotes'), rating: g('rating') || 0, clientNotes: g('clientNotes') || '',
       };
     });
-    return json({ client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
+    // Directions starting point: the Anchor Address if set, otherwise the client's workplace.
+    const lf = lead.fields;
+    const aAddr = String(lf[LEAD_ANCHOR] || '').trim();
+    const work = String(lf[LEAD_WORK] || '').trim();
+    const anchor = aAddr
+      ? { label: String(lf[LEAD_ANCHOR_LABEL] || '').trim() || 'Your anchor', address: aAddr }
+      : work && !/remote/i.test(work) ? { label: work, address: `${work}, Nashville, TN` } : null;
+    return json({ anchor, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
   } catch (e) {
     return json({ error: 'unavailable' }, 503);
   }
