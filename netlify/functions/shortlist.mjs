@@ -7,7 +7,9 @@ const att = (a) => (Array.isArray(a) ? a : []).filter((x) => /^image\//.test(x.t
 }));
 
 export default async (req) => {
-  const code = new URL(req.url).searchParams.get('c') || '';
+  const sp = new URL(req.url).searchParams;
+  const code = sp.get('c') || '';
+  const list = Math.max(1, Math.min(9, parseInt(sp.get('list') || '1', 10) || 1));
   if (!CODE_RE.test(code)) return json({ error: 'not found' }, 404);
   try {
     const lq = new URLSearchParams({ filterByFormula: `{Shortlist Code}='${code}'`, maxRecords: '1', returnFieldsByFieldId: 'true' });
@@ -17,7 +19,7 @@ export default async (req) => {
     if (!lead) return json({ error: 'not found' }, 404);
 
     const oq = new URLSearchParams({
-      filterByFormula: `AND({Show}, FIND('${code}', ARRAYJOIN({Lead Code})))`,
+      filterByFormula: `AND({Show}, FIND('${code}', ARRAYJOIN({Lead Code})), ${list === 1 ? 'OR({List}=BLANK(), {List}=1)' : `{List}=${list}`})`,
       returnFieldsByFieldId: 'true',
       'sort[0][field]': 'Rank',
       'sort[0][direction]': 'asc',
@@ -50,7 +52,7 @@ export default async (req) => {
       ? { label: String(lf[LEAD_ANCHOR_LABEL] || '').trim() || 'Your anchor', address: aAddr }
       : work && !/remote/i.test(work) ? { label: work, address: `${work}, Nashville, TN` } : null;
     const budget = Number(lf[LEAD_BUDGET]) || null;
-    return json({ anchor, budget, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
+    return json({ list, anchor, budget, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
   } catch (e) {
     return json({ error: 'unavailable', detail: String(e && e.message || '') }, 503);
   }
