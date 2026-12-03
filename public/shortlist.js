@@ -7,6 +7,8 @@
   // addresses in Google Cloud, so it can't be used anywhere else. Blank = OpenStreetMap map + Directions opens Google Maps.
   var MAPS_KEY = 'AIzaSyCX7Qno9SLGaUUoiqmDoKBUzfF4QjgU50o';
   var INTRO = "Here are the apartments I picked out for you! Feel free to rate any that catch your eye and leave a quick note on what you like (or don't). We'll go over them together when we chat and line up tours from there.";
+  var INTRO2 = "Here are a few more places I found for you. Several have move-in specials that bring the monthly total under your budget, so look at the estimated total on each one. Rate any that catch your eye and we'll compare them with your first list.";
+  var LIST = Math.max(1, parseInt(new URLSearchParams(location.search).get('list') || '1', 10) || 1);
   var code = (location.pathname.match(/\/s\/([A-Za-z0-9]{14})\/?$/) || [])[1] || new URLSearchParams(location.search).get('c') || '';
   var app = document.getElementById('app');
   var loader = document.getElementById('loader');
@@ -39,7 +41,7 @@
 
   if (!/^[A-Za-z0-9]{14}$/.test(code)) { fail('Link not found', 'This shortlist link looks incomplete. Please use the link from your email.'); return; }
 
-  fetch('/api/shortlist?c=' + encodeURIComponent(code), { cache: 'no-store' })
+  fetch('/api/shortlist?c=' + encodeURIComponent(code) + (LIST > 1 ? '&list=' + LIST : ''), { cache: 'no-store' })
     .then(function (r) {
       if (r.status === 404) throw { title: 'Link not found', msg: 'This shortlist link isn\'t active. Please use the link from your email.' };
       if (!r.ok) throw { title: 'Almost there', msg: 'Your shortlist couldn\'t load right now. Please try again in a minute.' };
@@ -131,8 +133,8 @@
     document.title = (d.client ? d.client + '\'s' : 'Your') + ' apartment shortlist · Nashville Apartment Locators';
     var rated = opts.filter(function (o) { return o.rating > 0; }).length;
     var h = '<header class="hero"><div class="wrap"><img class="logo" src="https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email-w480.jpg" alt="Nashville Apartment Locators">'
-      + '<div class="eyebrow">Your apartment shortlist</div><h1>' + (d.client ? 'Hand-picked for ' + esc(d.client) : 'Hand-picked for you') + '</h1>'
-      + (d.summary ? '<p class="sum">' + esc(d.summary) + '</p>' : '') + '<p class="intro">' + esc(INTRO) + '</p>'
+      + '<div class="eyebrow">' + (LIST > 1 ? 'More options for you' : 'Your apartment shortlist') + '</div><h1>' + (d.client ? 'Hand-picked for ' + esc(d.client) : 'Hand-picked for you') + '</h1>'
+      + (d.summary ? '<p class="sum">' + esc(d.summary) + '</p>' : '') + '<p class="intro">' + esc(LIST > 1 ? INTRO2 : INTRO) + (LIST > 1 ? ' <a href="' + location.pathname + '" style="color:inherit">See your first list</a>' : '') + '</p>'
       + '<div class="chips"><span>' + opts.length + ' option' + (opts.length === 1 ? '' : 's') + '</span><span id="ratedChip">' + rated + ' of ' + opts.length + ' rated</span><span id="rankChip" hidden></span>' + (d.asOf ? '<span>Prices as of ' + esc(date(d.asOf)) + '</span>' : '') + '</div></div></header>';
     h += '<main class="wrap">';
     var pts = opts.filter(function (o) { return o.lat != null && o.lng != null; });
