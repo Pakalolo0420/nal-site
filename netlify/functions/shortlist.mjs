@@ -1,5 +1,5 @@
 // GET /api/shortlist?c=<code>  → the client's first name, summary and the apartments marked Show.
-import { at, json, F, LEADS, OPTS, CODE_RE, LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK, LEAD_BUDGET } from '../lib/airtable.mjs';
+import { at, json, F, LEADS, OPTS, CODE_RE, LEAD_NAME, LEAD_SUMMARY, LEAD_ASOF, LEAD_ANCHOR, LEAD_ANCHOR_LABEL, LEAD_WORK, LEAD_BUDGET, OPT_LIST } from '../lib/airtable.mjs';
 
 const att = (a) => (Array.isArray(a) ? a : []).filter((x) => /^image\//.test(x.type || 'image/')).map((x) => ({
   src: x.thumbnails?.large?.url || x.url,
@@ -19,14 +19,21 @@ export default async (req) => {
     if (!lead) return json({ error: 'not found' }, 404);
 
     const oq = new URLSearchParams({
-      filterByFormula: `AND({Show}, FIND('${code}', ARRAYJOIN({Lead Code})), ${list === 1 ? 'OR({List}=BLANK(), {List}=1)' : `{List}=${list}`})`,
+      filterByFormula: `AND({Show}, FIND('${code}', ARRAYJOIN({Lead Code})))`,
       returnFieldsByFieldId: 'true',
       'sort[0][field]': 'Rank',
       'sort[0][direction]': 'asc',
       pageSize: '50',
     });
     Object.values(F).forEach((f) => oq.append('fields[]', f));
-    const opts = await at(`${OPTS}?${oq}`);
+    oq.append('fields[]', OPT_LIST);
+    const all = await at(`${OPTS}?${oq}`);
+    // Every list this client has (List blank = 1), with counts, so the page can show tabs between them.
+    const ln = (r) => Number(r.fields[OPT_LIST]) || 1;
+    const counts = {};
+    (all.records || []).forEach((r) => { counts[ln(r)] = (counts[ln(r)] || 0) + 1; });
+    const lists = Object.keys(counts).map(Number).sort((a, b) => a - b).map((n) => ({ n, count: counts[n] }));
+    const opts = { records: (all.records || []).filter((r) => ln(r) === list) };
 
     const first = String(lead.fields[LEAD_NAME] || '').trim().split(/\s+/)[0] || '';
     const options = (opts.records || []).map((r) => {
@@ -52,7 +59,7 @@ export default async (req) => {
       ? { label: String(lf[LEAD_ANCHOR_LABEL] || '').trim() || 'Your anchor', address: aAddr }
       : work && !/remote/i.test(work) ? { label: work, address: `${work}, Nashville, TN` } : null;
     const budget = Number(lf[LEAD_BUDGET]) || null;
-    return json({ list, anchor, budget, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
+    return json({ list, lists, anchor, budget, client: first, summary: lead.fields[LEAD_SUMMARY] || '', asOf: lead.fields[LEAD_ASOF] || '', options });
   } catch (e) {
     return json({ error: 'unavailable', detail: String(e && e.message || '') }, 503);
   }
