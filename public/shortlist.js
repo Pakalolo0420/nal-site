@@ -134,8 +134,13 @@
     var rated = opts.filter(function (o) { return o.rating > 0; }).length;
     var h = '<header class="hero"><div class="wrap"><img class="logo" src="https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email-w480.jpg" alt="Nashville Apartment Locators">'
       + '<div class="eyebrow">' + (LIST > 1 ? 'More options for you' : 'Your apartment shortlist') + '</div><h1>' + (d.client ? 'Hand-picked for ' + esc(d.client) : 'Hand-picked for you') + '</h1>'
-      + (d.summary ? '<p class="sum">' + esc(d.summary) + '</p>' : '') + '<p class="intro">' + esc(LIST > 1 ? INTRO2 : INTRO) + (LIST > 1 ? ' <a href="' + location.pathname + '" style="color:inherit">See your first list</a>' : '') + '</p>'
-      + '<div class="chips"><span>' + opts.length + ' option' + (opts.length === 1 ? '' : 's') + '</span><span id="ratedChip">' + rated + ' of ' + opts.length + ' rated</span><span id="rankChip" hidden></span>' + (d.asOf ? '<span>Prices as of ' + esc(date(d.asOf)) + '</span>' : '') + '</div></div></header>';
+      + (d.summary ? '<p class="sum">' + esc(d.summary) + '</p>' : '') + '<p class="intro">' + esc(LIST > 1 ? INTRO2 : INTRO) + '' + '</p>'
+      + '<div class="chips"><span>' + opts.length + ' option' + (opts.length === 1 ? '' : 's') + '</span><span id="ratedChip">' + rated + ' of ' + opts.length + ' rated</span><span id="rankChip" hidden></span>' + (d.asOf ? '<span>Prices as of ' + esc(date(d.asOf)) + '</span>' : '') + '</div>'
+      + ((d.lists || []).length > 1 ? '<nav class="ltabs" aria-label="Your lists">' + d.lists.map(function (l) {
+          var on = l.n === LIST, href = location.pathname + (l.n > 1 ? '?list=' + l.n : '');
+          return '<a href="' + href + '"' + (on ? ' class="on" aria-current="page"' : '') + '>' + (l.n === 1 ? 'First list' : l.n === 2 ? 'More options' : 'List ' + l.n) + ' (' + l.count + ')</a>';
+        }).join('') + '</nav>' : '')
+      + '</div></header>';
     h += '<main class="wrap">';
     var pts = opts.filter(function (o) { return o.lat != null && o.lng != null; });
     if (opts.length > 1) h += '<section id="rankbox" class="panel"><div class="eyebrow">Your ranking</div><ol id="rankList"></ol><p id="rankHint"></p><div class="btns"><button type="button" class="btn" id="rankAll">Rank them all</button></div></section>';
