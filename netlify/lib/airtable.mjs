@@ -28,6 +28,7 @@ export const LEAD_ANCHOR_LABEL = 'fld0Gdg1Ly8keBW6k'; // Anchor Label
 export const LEAD_BUDGET = 'fldpI0P4GxnR52Kqx'; // Budget (all-in monthly the client wants to stay under)
 export const LEAD_WORK = 'fldLdn9Onhs4Tl9gO'; // Work (employer); fallback starting point
 export const OPT_LEADCODE = 'fld8N6JTEmLpnffos';
+export const OPT_LIST = 'fldRC0s6tuoLeGYDd'; // List: blank/1 = main page, 2 = second page
 export const OPT_RATED_AT = 'fldibcywupvDNEu4t';
 
 export function json(body, status = 200) {
