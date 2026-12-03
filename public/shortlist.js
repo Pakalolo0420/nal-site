@@ -67,7 +67,7 @@
     var total = eff != null ? eff + utils : null;
     var fits = lines(o.fitsYou);
     var overNote = BUDGET && o.rent != null && o.rent > BUDGET && eff != null && eff <= BUDGET
-      ? 'Listed rent is above your ' + money(BUDGET) + ' budget, but with the special spread over the ' + term + '-month lease, rent + required fees work out to about ' + money(eff) + ' a month.' : '';
+      ? 'With the special, rent + required fees come to about ' + money(eff) + ' a month, under your ' + money(BUDGET) + ' budget.' : '';
     var fl = feeLines(o.feeText);
     var flSum = fl.reduce(function (a, b) { return a + b.amt; }, 0);
     var otherFees = fees && fees - flSum > 0.5 ? fees - flSum : 0;
@@ -90,10 +90,20 @@
     if (specs.length) h += '<div class="pills">' + specs.map(function (x) { return '<span class="pill">' + esc(x) + '</span>'; }).join('') + '</div>';
     h += '</div>';
     var star = conc && concMo > 0 ? '*' : '';
-    h += '<div class="tiles"><div class="tile"><div class="l">Listed rent</div><div class="v">' + (money(o.rent) || 'Ask') + '</div></div><div class="tile st"><div class="l">Est. total / month' + star + '</div><div class="v">' + (money(total) || 'Ask') + star + '</div></div></div>';
+    var full = total != null ? total + concMo : null; // everything, before the special
+    h += '<div class="tiles' + (star ? '' : ' one') + '"><div class="tile' + (star ? '' : ' st') + '"><div class="l">Total / month</div><div class="v">' + (money(full) || 'Ask') + '</div></div>'
+      + (star ? '<div class="tile st"><div class="l">With the special*</div><div class="v">' + money(total) + '*</div></div>' : '') + '</div>';
+    if (full != null) {
+      var parts = [money(o.rent) + ' rent'];
+      if (fees) parts.push(money(fees) + ' fees');
+      if (utils) parts.push(money(utils) + ' est. utilities');
+      h += '<p class="math">' + parts.join(' + ') + ' = ' + money(full) + '/mo</p>';
+    }
+    if (o.special && !star) h += '<p class="nospec">The special isn\'t in this total yet. I\'m confirming whether it applies to your move-in date.</p>';
     if (star && total != null) h += '<div class="savings"><b>The special saves you about ' + money(concMo) + ' a month</b></div>';
-    h += '<div class="lease"><div class="pills"><span class="pill">' + term + '-month lease</span>' + (fees ? '<span class="pill">+ ' + money2(fees) + '/mo required fees</span>' : '') + (o.special ? '<span class="pill sp">' + esc(o.special) + '</span>' : '') + '</div>';
-    h += '<p class="fine">' + (star ? '*Includes the special spread over the ' + term + '-month lease' : 'Est. total is the rent') + (fees ? ', required monthly fees' : '') + (utils ? (fees ? ',' : '') + ' and average utilities' : '') + '.' + (star && total != null ? ' Without the special: about ' + money(total + concMo) + ' a month.' : '') + ' An estimate, not a quote.</p>' + (overNote ? '<p class="bnote">' + esc(overNote) + '</p>' : '') + '</div>';
+    h += '<div class="lease"><div class="pills"><span class="pill">' + term + '-month lease</span>' + (o.special ? '<span class="pill sp">' + esc(o.special) + '</span>' : '') + '</div>';
+    h += '<p class="fine">' + (star ? '*Special spread over the ' + term + '-month lease. ' : '') + 'Totals include rent' + (fees ? ', required fees' : '') + (utils ? ' and average utilities' : '') + '. Estimates, not quotes.</p>' + (overNote ? '<p class="bnote">' + esc(overNote) + '</p>' : '')
+      + (o.rent ? '<p class="qual"><b>To qualify:</b> monthly income of 2.5–3× the ' + money(o.rent) + ' rent (' + money(o.rent * 2.5) + '–' + money(o.rent * 3) + ')</p>' : '') + '</div>';
     if (o.available) h += '<div class="pills"><span class="pill ol">Available ' + esc(date(o.available)) + '</span></div>';
     if (fits.length) h += '<div class="fits"><div class="l">Why it fits you</div><div class="tags">' + fits.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div></div>';
     if (o.myNotes) h += '<div class="take"><div class="l">Andres\'s take</div><p>' + esc(o.myNotes) + '</p></div>';
@@ -114,7 +124,7 @@
       + quoteRow('Admin fee', o.adminFee != null ? money2(o.adminFee) : 'Ask me')
       + quoteRow('Security deposit', o.deposit != null ? money2(o.deposit) : 'Pending');
     h += '<div class="more"><button type="button" aria-expanded="false"><span>What to expect: costs, pets &amp; features</span><b aria-hidden="true">+</b></button><div class="in"><div class="grid2">'
-      + quoteCard('Monthly costs', monthly, total != null ? money2(Math.round(total * 100) / 100) + star : 'Ask me', 'est. total per month', (star && total != null ? '*With the special. Without it: about ' + money(total + concMo) + ' a month. ' : '') + (utils ? 'Utilities are averages for this size home; your own use decides the real bill.' : ''))
+      + quoteCard('Monthly costs', monthly, total != null ? money2(Math.round(total * 100) / 100) + star : 'Ask me', 'est. total per month', (star && total != null ? '*With the special. Without it: ' + money(total + concMo) + ' a month. ' : '') + (utils ? 'Utilities are averages for this size home; your own use decides the real bill.' : ''))
       + quoteCard('Move-in charges', movein, due != null ? money2(due) : 'Ask me', 'est. due at move-in', o.deposit == null ? 'Deposit depends on screening and is confirmed when you apply.' : 'Exact move-in costs are confirmed by the community when you apply.')
       + '</div><div class="grid2"><div class="box"><div class="t">Pets</div><p>' + esc(o.pets || 'Ask me about pet rent, fees and breed rules.') + '</p></div><div class="box"><div class="t">Features</div>'
       + (tags.length ? '<div class="tags">' + tags.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>' : '<p>Ask me for the full feature and amenity list.</p>')
