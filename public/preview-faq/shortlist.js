@@ -14,9 +14,16 @@
   var FAQINTRO = "Answers to the questions I hear most, from move-in dates to utilities. Your apartment options are on the other tab.";
   var TAB = new URLSearchParams(location.search).get('tab') === 'faq' ? 'faq' : 'list';
   var FAQ = [
+    { h: 'Working with me', items: [
+      { q: 'Is your service really free? How do you get paid?', a: '<p>Yes, it\'s free to you. Nashville Apartment Locators is a licensed real estate brokerage, and the apartment communities pay us a referral fee when you lease through us. You pay nothing extra, your rent is the same as if you walked in on your own, and you\'re never obligated to lease anything I send you.</p>' },
+      { q: 'What happens after I pick my top 3?', a: '<ol><li>We go over your picks together.</li><li>I set up tours (in person, self-guided or by video) and confirm prices and specials for your move-in date.</li><li>You apply online to your favorite. Text me before you do, and pick "Locator" when it asks how you heard about the community.</li><li>I stay in touch with the community until you\'re approved and moved in.</li></ol>' },
+      { q: 'I\'m moving from out of town. Can I lease without seeing it?', a: '<p>Yes, a lot of my clients do. I can tour for you on video or send my own photos and video of the unit, many communities offer virtual or self-guided tours, and the whole application is online. If you\'re coming to town first, I\'ll line up tours so you can see your favorites in one trip.</p>' }
+    ] },
     { h: 'Dates and holding a unit', items: [
       { q: 'The "Available" date is before I want to move. Is that a deal breaker?', a: '<p>Usually not. The available date is the <b>earliest</b> day the unit can be moved into, not the day you have to move in.</p><p>Some communities will start your lease a week or two later at the same rent. Others price every move-in day a little differently, so a later start can raise the rent slightly. Tell me your ideal date and I\'ll ask what it would cost for that unit.</p>' },
       { q: 'Prices change daily. How do I lock one in?', a: '<p>Rent and specials change daily. A quote from the community locks the <b>price</b> (not the unit) for about 24 to 48 hours.</p>' },
+      { q: 'When are the best deals?', a: '<p>Usually in the colder months, roughly November through February. Fewer people move then, so communities offer bigger specials. Spring and summer are busier, with fewer deals. Specials often change at the start of each month, sometimes sooner, so if you see one you like, it\'s worth acting on.</p>' },
+      { q: 'Can I sign a lease shorter than 12 months?', a: '<p>Often, but it depends on the community. Most won\'t go below 3 months for new residents, and some only offer 12 months or longer.</p><p>Between 3 and 11 months the rent usually goes up. A few communities just add a flat fee of a few hundred dollars a month. Most price every lease length separately: some add only a few percent, others add 50% or more, and in some cases it\'s close to double.</p><p>It doesn\'t always go up, though. Communities price lease lengths around when they want leases to end, so sometimes a shorter lease is actually <b>cheaper</b> than 12 months. Tell me the lease length you want and I\'ll check the price for every option on your list.</p>' },
       { q: 'How do I hold an apartment?', a: '<p>Apartments are first come, first lease. The first person to submit an application has the unit held in their name while it\'s processed. Until then, anyone else can apply online and take it.</p><p>Don\'t rush your decision, but don\'t wait on the application once you know your choice. How long a community will hold a unit before your lease starts varies, usually 2 weeks to 2 months.</p>' }
     ] },
     { h: 'Applying', items: [
@@ -25,14 +32,15 @@
       { q: 'Can I contact the communities myself?', a: '<p>Please let me make the first contact with each community before you call, email or tour. Some are very specific about how I register you as my client, and that registration is how my service stays free for you.</p>' }
     ] },
     { h: 'Costs', items: [
-      { q: 'What does it cost to move in?', a: '<ul><li><b>Application:</b> $50 to $75 per adult living in the apartment (2 adults = 2 application fees)</li><li><b>Admin fee:</b> $150 to $350 per apartment</li><li><b>Security deposit:</b> based on credit, from $200 up to one month\'s rent</li><li><b>Pets:</b> usually a $300 to $500 pet fee or deposit. Emotional support animal documentation typically waives pet fees and pet rent.</li></ul><p>Each option on your list shows its own move-in costs where the community publishes them.</p>' },
-      { q: 'What monthly fees should I expect on top of rent?', a: '<p>The <b>Total / month</b> on each option already includes the community\'s required monthly fees plus estimated utilities. Common ones:</p><ul><li>Trash or valet trash: $5 to $40</li><li>Pest control: $3 to $6</li><li>Internet or tech package: $65 to $85 when it\'s required</li><li>Parking: $0 to $200, depending on the community</li><li>Pet rent: $15 to $35 per pet</li></ul>' },
+      { q: 'What does it cost to move in?', a: '<ul><li><b>Application:</b> typically $50 to $75 per adult living in the apartment (2 adults = 2 application fees)</li><li><b>Admin fee:</b> typically $150 to $350 per apartment</li><li><b>Security deposit:</b> based on credit, from $200 up to one month\'s rent</li><li><b>Pets:</b> usually a $300 to $500 pet fee or deposit. Emotional support animal documentation typically waives pet fees and pet rent.</li></ul><p>Each option on your list shows its own move-in costs where the community publishes them.</p>' },
+      { q: 'What monthly fees should I expect on top of rent?', a: '<p>The <b>Total / month</b> on each option already includes the community\'s required monthly fees plus estimated utilities. Typical ranges:</p><ul><li>Trash or valet trash: $5 to $40</li><li>Pest control: $3 to $6</li><li>Internet or tech package: $65 to $85 when it\'s required</li><li>Parking: $0 to $200, depending on the community</li><li>Pet rent: $15 to $35 per pet</li></ul>' },
       { q: 'How do the move-in specials work?', a: '<p>Specials are usually free weeks or months of rent. I spread them over the lease to show <b>With the special</b> as a monthly price, next to the full monthly total.</p><p>Most specials depend on your move-in date or lease length. I confirm with the community that a special applies to your dates before you count on it.</p>' },
       { q: 'Do I need renters insurance?', a: '<p>Almost always. It usually runs $10 to $15 a month, and some communities offer their own. You can often bundle it with your auto insurance. I\'m happy to recommend local agents.</p>' }
     ] },
     { h: 'Utilities', items: [
       { q: 'Which utility companies will I use?', a: '<ul><li><b>Electric:</b> almost every apartment in Nashville has you open your own account with <a href="https://www.nespower.com/" target="_blank" rel="noopener">Nashville Electric Service (NES)</a>. Set it up before move-in; most communities ask for proof at key pickup. Outside Davidson County it\'s a different company, and I\'ll tell you which.</li><li><b>Water, sewer and trash:</b> usually metered to your apartment and billed through the community based on use.</li><li><b>Gas:</b> only some units have it (Piedmont Natural Gas).</li><li><b>Internet:</b> often part of a required package. If not, I\'ll tell you which providers serve the building.</li></ul>' },
-      { q: 'How much are utilities?', a: '<p>Your totals include an estimate: about $90 to $120 a month for electric and water in a 1 bedroom, more for bigger homes. As clients share their actual bills, I use those numbers instead.</p>' }
+      { q: 'How much are utilities?', a: '<p>Your totals include an estimate: about $90 to $120 a month for electric and water in a 1 bedroom, more for bigger homes. As clients share their actual bills, I use those numbers instead.</p>' },
+      { q: 'What do I need to do before move-in day?', a: '<p>I keep a step-by-step <a href="https://nashapts.com/move-in-checklist" target="_blank" rel="noopener">Nashville move-in checklist</a>: what to do right after you sign, the weeks before, move-in day and your first 30 days.</p>' }
     ] },
     { h: 'Safety and neighborhoods', items: [
       { q: 'How can I check how safe an area is?', a: '<p>Look up any address on <a href="https://www.crimemapping.com/" target="_blank" rel="noopener">CrimeMapping</a>. I\'m also happy to talk through any neighborhood with you.</p>' }
@@ -45,7 +53,7 @@
           return '<details><summary>' + esc(it.q) + '</summary><div class="fa">' + it.a + '</div></details>';
         }).join('') + '</div>';
       }).join('')
-      + '<p class="fq-more">Something else on your mind? Call or text Andres: <a href="tel:6156681831">(615) 668-1831</a></p></section>';
+      + '<p class="fq-more">Something else on your mind? Call or text Andres at <a href="tel:6156681831">(615) 668-1831</a>, or email <a href="mailto:andres@nashapts.com">andres@nashapts.com</a>.</p></section>';
   }
   var code = 'PREVIEW0000000' || (location.pathname.match(/\/s\/([A-Za-z0-9]{14})\/?$/) || [])[1] || new URLSearchParams(location.search).get('c') || '';
   var app = document.getElementById('app');
@@ -145,7 +153,7 @@
     if (o.available) h += '<div class="pills"><span class="pill ol">Available ' + esc(date(o.available)) + '</span></div>';
     if (fits.length) h += '<div class="fits"><div class="l">Why it fits you</div><div class="tags">' + fits.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div></div>';
     if (o.myNotes) h += '<div class="take"><div class="l">Andres\'s take</div><p>' + esc(o.myNotes) + '</p></div>';
-    h += '<div class="btns"><button type="button" class="btn" data-map="' + o.id + '">Show on map</button><button type="button" class="btn" data-dir="' + o.id + '">Directions</button>' + (o.website ? '<a class="btn" href="' + esc(o.website) + '" target="_blank" rel="noopener">Community website ↗</a>' : '') + '</div></div>';
+    h += '<div class="btns"><button type="button" class="btn" data-map="' + o.id + '">Show on map</button><button type="button" class="btn" data-dir="' + o.id + '">Directions</button>' + (o.website ? '<a class="btn" href="' + esc(o.website) + '" target="_blank" rel="noopener">Community website ↗</a>' : '') + '</div><p class="loc">Ready to apply? Text me first, and pick <b>"Locator"</b> when the application asks how you heard about them.</p></div>';
     if (o.plans.length) {
       h += '<div class="fp"><h3>Floor plan' + (o.plan ? ' · ' + esc(o.plan) : '') + '</h3><div class="row">' + o.plans.map(function (p) {
         return '<button type="button" data-zoom="' + esc(p.full) + '" aria-label="Enlarge floor plan"><img src="' + esc(p.src) + '" alt="' + esc(o.community) + ' floor plan" loading="lazy"></button>';
@@ -184,7 +192,7 @@
     var rated = opts.filter(function (o) { return o.rating > 0; }).length;
     var h = '<header class="hero"><div class="wrap"><img class="logo" src="https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email-w480.jpg" alt="Nashville Apartment Locators">'
       + '<div class="eyebrow">' + (TAB === 'faq' ? 'Your apartment search' : LIST > 1 ? 'More options for you' : 'Your apartment shortlist') + '</div><h1>' + (d.client ? 'Hand-picked for ' + esc(d.client) : 'Hand-picked for you') + '</h1>'
-      + (d.summary ? '<p class="sum">' + esc(d.summary) + '</p>' : '') + '<p class="intro">' + esc(TAB === 'faq' ? FAQINTRO : LIST > 1 ? INTRO2 : INTRO) + '' + '</p>'
+      + (d.summary ? '<p class="sum">' + esc(d.summary) + '</p>' : '') + '<p class="intro">' + esc(TAB === 'faq' ? FAQINTRO : LIST > 1 ? INTRO2 : INTRO) + '</p>' + (TAB === 'faq' ? '' : '<p class="faqnudge">Questions about move-in dates, fees or utilities? <a href="' + location.pathname + '?tab=faq">Tap Questions</a></p>')
       + (TAB === 'faq' ? '' : '<div class="chips"><span>' + opts.length + ' option' + (opts.length === 1 ? '' : 's') + '</span><span id="ratedChip">' + rated + ' of ' + opts.length + ' rated</span><span id="rankChip" hidden></span>' + (d.asOf ? '<span>Prices as of ' + esc(date(d.asOf)) + '</span>' : '') + '</div>')
       + '<nav class="ltabs" aria-label="Your lists">' + (d.lists && d.lists.length ? d.lists : [{ n: 1, count: opts.length }]).map(function (l) {
           var on = TAB === 'list' && l.n === LIST, href = location.pathname + (l.n > 1 ? '?list=' + l.n : '');
