@@ -50,6 +50,20 @@ const LOGO = 'https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email
     .ltabs{display:flex;justify-content:center;gap:8px;margin-top:18px;flex-wrap:wrap}
     .ltabs a{padding:9px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.35);color:#fff;text-decoration:none;font-size:14px;font-weight:600}
     .ltabs a.on{background:#EB806C;border-color:#EB806C}
+    .faq{background:#fff;border:1px solid var(--linen);border-radius:16px;box-shadow:0 8px 24px rgba(27,42,74,.06);padding:24px 20px}
+    .faq h2{font-family:'Playfair Display',serif;color:var(--navy);font-size:26px;margin:4px 0 8px}
+    .faq .fg{margin-top:22px}
+    .faq h3{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#B4513C;margin:0 0 6px}
+    .faq details{border-bottom:1px solid var(--linen)}
+    .faq summary{cursor:pointer;list-style:none;padding:14px 28px 14px 0;font-weight:600;color:var(--navy);position:relative;font-size:16px;line-height:1.35}
+    .faq summary::-webkit-details-marker{display:none}
+    .faq summary::after{content:'+';position:absolute;right:4px;top:12px;font-size:22px;color:#EB806C;font-weight:400}
+    .faq details[open] summary::after{content:'\2212'}
+    .faq .fa{padding:0 0 16px;color:#33405c;font-size:15px;line-height:1.55}
+    .faq .fa p{margin:0 0 10px}.faq .fa ul,.faq .fa ol{margin:0 0 10px;padding-left:20px}.faq .fa li{margin-bottom:6px}
+    .faq .fa a,.faq .fq-more a{color:#B4513C;font-weight:600}
+    .faq .fq-more{margin:22px 0 0;font-size:15px;color:#33405c}
+    @media(min-width:640px){.faq{padding:32px 36px}}
     .chips span{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.1);font-size:14px}
     main.wrap{padding-top:32px;padding-bottom:32px;display:flex;flex-direction:column;gap:28px}
     .panel{background:#fff;border:1px solid var(--linen);border-radius:16px;box-shadow:0 8px 24px rgba(27,42,74,.06)}
@@ -92,6 +106,9 @@ const LOGO = 'https://pakalolo0420.github.io/nal-deals/site/brand-nal-logo-email
     .fits .tags span{background:#E9F1EC;color:var(--green)}
     .tiles.one{grid-template-columns:1fr}
     .qual{font-size:12px;color:#1B2A4A;margin:6px 0 0;text-align:center}
+    .loc{font-size:13px;color:#33405c;background:#F7F3EC;border-radius:10px;padding:10px 12px;margin:12px 0 0;line-height:1.45}
+    .faqnudge{font-size:14px;color:rgba(255,255,255,.85);margin:10px 0 0}
+    .faqnudge a{color:#fff;font-weight:600;text-decoration:underline}
     .math{font-size:13px;color:var(--muted,#6b6b6b);text-align:center;margin:8px 0 0}
     .nospec{font-size:13px;color:#8a5a00;background:#FFF4DC;border-radius:10px;padding:8px 12px;margin:8px 0 0;text-align:center}
     .savings{font-size:14px;color:var(--green);background:#E9F1EC;border-radius:10px;padding:10px 14px;margin:10px 0 0;text-align:center;line-height:1.45}
