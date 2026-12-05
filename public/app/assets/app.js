@@ -73,7 +73,7 @@ function Tabs(props) {
     ${tab('/app/', '☀', 'My Day', p === '/app/' || p === '/app', 0)}
     ${tab('/app/leads', '◉', 'Leads', p.startsWith('/app/leads'), props.badge)}
     ${tab('/app/searching', '⌕', 'Searching', p.startsWith('/app/searching'), 0)}
-    ${tab(AT + PAGES.tours, '⌖', 'Tours', false, 0)}
+    ${tab('/app/tours', '⌖', 'Tours', p.startsWith('/app/tours'), 0)}
     ${tab(AT + PAGES.leased, '⚿', 'Leased', false, 0)}
   </nav>`;
 }
@@ -155,8 +155,8 @@ function MyDay(props) {
     { k: 'follow', l: 'Follow-ups and calls due', n: d.follow, w: 'Leads waiting on me', href: '/app/leads?v=today' },
     { k: 'tag', l: 'Marketplace leads to tag', n: d.tag, w: 'Leads page in Airtable', href: AT + 'pagzA8YZRuu2eiEuJ' },
     { k: 'lists', l: 'Lists to approve', n: d.lists, w: 'Searching', href: '/app/searching' },
-    { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: tours || 'Tours', href: AT + PAGES.tours },
-    { k: 'post', l: 'Post-tour texts', n: d.postTour, w: 'Tours', href: AT + PAGES.tours },
+    { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: tours || 'Tours', href: '/app/tours' },
+    { k: 'post', l: 'Post-tour texts', n: d.postTour, w: 'Tours', href: '/app/tours' },
     { k: 'applied', l: 'Applications out', n: d.applied, w: 'Mark Leased ✓ when approved', href: AT + PAGES.leased },
     { k: 'texts', l: 'Client texts to send', n: d.clientTexts, w: 'Clients', href: AT + PAGES.clients },
   ];
@@ -289,7 +289,7 @@ function Searching(props) {
         <div class="btns">${l.tourable.map((t) => html`<button class="b" disabled=${busy} onClick=${() => run(() => api(`matches/${t.id}/act`, { action: 'tour' }))}>+ ${t.community}</button>`)}</div></div>`}
       ${is('review') && html`<div class="sec"><div class="reply">${review}</div>
         <div class="btns">${sms ? html`<a class="b p" href=${sms} onClick=${() => setTimeout(() => run(() => api(`leads/${l.id}/act`, { action: 'reviewSent' }), () => setOpen({ id: '', what: '' })), 600)}>Open in Messages</a>` : html`<span class="meta">No 10-digit number on file.</span>`}<button class="b" onClick=${() => toggle(l.id, 'review')}>Cancel</button></div></div>`}
-      ${l.tours.length > 0 && html`<a class="meta" style="display:block;margin-top:8px;text-decoration:underline" href=${AT + PAGES.tours} target="_blank" rel="noreferrer">Tours: ${l.tours.join(', ')} · set times on Tours ›</a>`}
+      ${l.tours.length > 0 && html`<a class="meta" style="display:block;margin-top:8px;text-decoration:underline" href="/app/tours" onClick=${(e) => { e.preventDefault(); go('/app/tours'); }}>Tours: ${l.tours.join(', ')} · set times on Tours ›</a>`}
     </div>`;
   };
   return html`<main>
@@ -297,7 +297,97 @@ function Searching(props) {
     ${!leads && !err ? html`<div class="empty">Loading searches…</div>` : null}
     ${leads && html`<section class="sec"><h3>Leads searching (${leads.length})</h3>
       ${!leads.length ? html`<div class="empty">No one is searching right now. Leads land here when you tap Searching on a lead.</div>` : leads.map(card)}</section>`}
-    <a class="next" href=${AT + PAGES.tours} target="_blank" rel="noreferrer"><span>Next: Tours</span><span>›</span></a>
+    <${Link} class="next" href="/app/tours"><span>Next: Tours</span><span>›</span></${Link}>
+  </main>`;
+}
+
+// ---------- Tours (stage 3) ----------
+const TIMES = []; for (let h = 8; h <= 19; h++) { TIMES.push(`${String(h).padStart(2, '0')}:00`); TIMES.push(`${String(h).padStart(2, '0')}:30`); }
+const tLabel = (hm) => { const [h, m] = hm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`; };
+function WhenPicker(props) {
+  const days = useMemo(() => Array.from({ length: 8 }, (_, i) => ({ key: ctDate(i), label: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : new Date(Date.now() + i * 86400000).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric' }) })), []);
+  const [day, setDay] = useState(''); const [tm, setTm] = useState('');
+  return html`<div style="margin-top:8px">
+    <div class="chips">${days.map((d) => html`<button class=${'chip' + (day === d.key ? ' on' : '')} onClick=${() => setDay(d.key)}>${d.label}</button>`)}</div>
+    <div class="chips">${TIMES.map((t) => html`<button class=${'chip' + (tm === t ? ' on' : '')} onClick=${() => setTm(t)}>${tLabel(t)}</button>`)}</div>
+    <button class="b p" disabled=${!day || !tm || props.busy} onClick=${() => props.onPick(ctLocalToIso(day, tm))}>${day && tm ? `${props.label}: ${days.find((d) => d.key === day).label} ${tLabel(tm)}` : 'Pick a day and time'}</button>
+  </div>`;
+}
+function TourRow(props) {
+  const t = props.t;
+  const [why, setWhy] = useState(t.why);
+  useEffect(() => { if (why === t.why) return; const h = setTimeout(() => props.act(t.id, { action: 'why', text: why }, true), 900); return () => clearTimeout(h); }, [why]);
+  return html`<div class="unit on" style="opacity:1">
+    <div class="u1"><div class="w"><b>${t.community}</b>${t.units ? html` <span class="meta">${t.units} unit${t.units === 1 ? '' : 's'}</span>` : null}</div><span class="meta">${t.status}</span></div>
+    ${!t.time ? html`<${WhenPicker} label="Set tour and draft email" busy=${props.busy} onPick=${(iso) => props.act(t.id, { action: 'time', iso })} />` : html`<div class="meta" style="margin-top:4px">${t.when}</div>`}
+    ${t.time && t.past && html`<div style="margin-top:8px"><div class="btns">${['Loved it', 'Maybe', 'Not for me'].map((r) => html`<button class=${'b' + (t.reaction === r ? ' on' : '')} disabled=${props.busy} onClick=${() => props.act(t.id, { action: 'react', r })}>${r}</button>`)}</div>
+      <input type="text" style="margin-top:8px" placeholder="Why, in a few words" value=${why} onInput=${(e) => setWhy(e.target.value)} /></div>`}
+  </div>`;
+}
+function TextCard(props) {
+  const x = props.x;
+  const [v, setV] = useState(x.message); const [skip, setSkip] = useState(false);
+  const noPhone = String(x.phone).replace(/\D/g, '').length < 10;
+  return html`<div class="card" style="margin-bottom:10px">
+    <div class="nm" style="font-size:15px;font-weight:600">${x.title}</div>
+    <div class="meta" style="margin-bottom:8px">${x.kind} · drafted ${x.drafted}${noPhone ? ' · no phone on file' : ''}</div>
+    <textarea value=${v} onInput=${(e) => setV(e.target.value)}></textarea>
+    <div class="btns" style="margin-top:8px">${skip
+      ? html`<span class="meta" style="align-self:center">Skip this text? It won't be drafted again.</span><button class="b x" disabled=${props.busy} onClick=${() => props.run(() => api(`texts/${x.id}/act`, { action: 'skip' }))}>Yes, skip</button><button class="b" onClick=${() => setSkip(false)}>Cancel</button>`
+      : html`<button class="b p" disabled=${props.busy || noPhone || !v.trim()} onClick=${() => props.run(() => api(`texts/${x.id}/act`, { action: 'send', message: v }))}>Send</button><button class="b" disabled=${props.busy} onClick=${() => setSkip(true)}>Skip</button>`}</div>
+  </div>`;
+}
+function Tours(props) {
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [late, setLate] = useState(null); const [confirm, setConfirm] = useState(''); const [prevw, setPrevw] = useState('');
+  const [apply, setApply] = useState({ id: '', link: '', pick: '' });
+  const load = () => api('tours').then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message));
+  useEffect(load, []);
+  const run = async (fn, quiet) => { if (!quiet) setBusy(true); try { const r = await fn(); if (!quiet) props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
+  const act = (id, body, quiet) => run(() => api(`tours/${id}/act`, body), quiet);
+  useEffect(() => {
+    if (!late) return;
+    if (late.left <= 0) { const l = late; setLate(null); act(l.id, { action: 'late', mins: l.mins }); return; }
+    const h = setTimeout(() => setLate((c) => (c && c.id === late.id ? { ...c, left: c.left - 1 } : c)), 1000);
+    return () => clearTimeout(h);
+  }, [late]);
+  if (!d) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading tours…</div>`}</main>`;
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    ${d.today.length > 0 && html`<section class="sec"><h3>Today's tours (${d.today.length})</h3>
+      <p class="meta" style="margin:0 2px 8px">Running late? One tap emails the community from nashapartments, in the tour-request thread. 5 seconds to undo.</p>
+      ${d.today.map((t) => html`<div class="card" style="margin-bottom:8px"><b>${t.time} · ${t.community}</b><div class="meta">${t.who}${t.hasEmail ? '' : ' · no community email on file'}</div>
+        <div class="btns" style="margin-top:8px">${late && late.id === t.id
+          ? html`<span class="meta" style="align-self:center">Emailing "${late.mins} min late" in ${late.left}s…</span><button class="b p" onClick=${() => setLate(null)}>Undo</button>`
+          : [5, 10, 15, 20].map((m) => html`<button class="b" disabled=${busy || !t.hasEmail || !!late} onClick=${() => setLate({ id: t.id, mins: m, left: 5 })}>+${m} min</button>`)}</div></div>`)}</section>`}
+    ${d.sends.length > 0 && html`<section class="sec"><h3>Tour requests to send (${d.sends.length})</h3>
+      <p class="meta" style="margin:0 2px 8px">Each one is in nashapartments Drafts with the guest card and your signature.</p>
+      ${d.sends.map((t) => html`<div class="card" style="margin-bottom:8px"><b>${t.community}</b><div class="meta">${t.who} · ${t.when}${t.email ? ` · to ${t.email}` : ''}</div>
+        ${prevw === t.id && html`<div class="reply">${t.preview || 'No copy saved for this draft. It is in nashapartments Drafts.'}</div>`}
+        <div class="btns" style="margin-top:8px">${confirm === t.id
+          ? html`<button class="b p" disabled=${busy} onClick=${() => { setConfirm(''); act(t.id, { action: 'send' }); }}>Yes, send to ${t.community}</button><button class="b" onClick=${() => setConfirm('')}>Not yet</button>`
+          : html`<button class="b p" disabled=${busy} onClick=${() => setConfirm(t.id)}>Send</button><button class="b" onClick=${() => setPrevw(prevw === t.id ? '' : t.id)}>${prevw === t.id ? 'Hide email' : 'Preview'}</button><button class="b" disabled=${busy} onClick=${() => act(t.id, { action: 'alreadySent' })}>Already sent</button>`}</div></div>`)}</section>`}
+    <section class="sec"><h3>Touring (${d.touring.length})</h3>
+      ${!d.touring.length ? html`<div class="empty">No one is touring. Start a tour from Searching (Book tour).</div>` : null}
+      ${d.touring.map((l) => {
+        const tel = String(l.number || '').replace(/[^0-9+]/g, '');
+        const open = apply.id === l.id;
+        const pick = l.choices.find((c) => c.id === apply.pick);
+        return html`<div class="card" style="margin-bottom:10px" key=${l.id}>
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><${Link} class="nm" href=${'/app/leads/' + l.id}>${l.name} ›</${Link}><span class="pill br">${l.stage || 'No stage'}</span></div>
+          ${l.summary && html`<div class="meta">${l.summary}</div>`}
+          <div style="margin-top:8px">${l.tours.map((t) => html`<${TourRow} key=${t.id} t=${t} busy=${busy} act=${act} />`)}</div>
+          <div class="btns" style="margin-top:8px"><button class=${'b' + (open ? ' on' : ' p')} onClick=${() => setApply(open ? { id: '', link: '', pick: '' } : { id: l.id, link: '', pick: '' })}>Applied →</button>${tel && html`<a class="b" href=${'tel:' + tel}>Call</a>`}</div>
+          ${open && html`<div style="margin-top:10px"><input type="text" placeholder="Application link (optional)" value=${apply.link} onInput=${(e) => setApply({ ...apply, link: e.target.value })} />
+            <p class="meta">Which unit did ${first(l.name)} apply for?</p>
+            <div class="btns">${!l.choices.length ? html`<span class="meta">No toured or loved units on file. Set Applying Unit from Quick Add or the record.</span>` : l.choices.map((c) => html`<button class=${'b' + (apply.pick === c.id ? ' on' : '')} onClick=${() => setApply({ ...apply, pick: c.id })}>${c.label}</button>`)}</div>
+            ${pick && html`<div class="btns" style="margin-top:8px"><button class="b p" disabled=${busy} onClick=${() => { const a = apply; setApply({ id: '', link: '', pick: '' }); run(() => api(`leads/${l.id}/act`, { action: 'applied', matchId: a.pick, link: a.link })); }}>Yes, applied at ${pick.label.split(' #')[0]}</button><button class="b" onClick=${() => setApply({ ...apply, pick: '' })}>Cancel</button></div>`}
+          </div>`}
+        </div>`;
+      })}
+    </section>
+    ${d.post.length > 0 && html`<section class="sec"><h3>Post-tour texts (${d.post.length})</h3>${d.post.map((x) => html`<${TextCard} key=${x.id} x=${x} busy=${busy} run=${run} />`)}</section>`}
+    <a class="next" href=${AT + PAGES.leased} target="_blank" rel="noreferrer"><span>Next: Leased</span><span>›</span></a>
   </main>`;
 }
 
@@ -451,6 +541,9 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/tours')) {
+    head = html`<${Header} kicker="Stage 3 of 5" title="Tours" />`;
+    body = html`<${Tours} toast=${setToast} />`;
   } else if (p.startsWith('/app/searching')) {
     head = html`<${Header} kicker="Stage 2 of 5" title="Searching" />`;
     body = html`<${Searching} toast=${setToast} />`;
@@ -476,6 +569,13 @@ function demo(path) {
   ];
   if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [{ date: ctDate(-1) }], next: { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', reason: 'Texted back', lastReply: 'Saturday works! Can we see Eleven North first?' }, tourList: [{ community: 'Eleven North', time: '11:00 AM' }] });
   if (path === 'leads') return Promise.resolve({ leads });
+  if (path === 'tours') return Promise.resolve({
+    today: [{ id: 'recT0000000000001', community: 'Eleven North', time: '11:00 AM', who: 'Test Renter', hasEmail: true }],
+    sends: [{ id: 'recT0000000000002', community: 'Demo Flats', who: 'Sample Lead', when: 'Sat 12/6 2:00 PM', email: 'leasing@example.com', preview: 'Hi Demo Flats team, I would like to schedule a tour…' }],
+    touring: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', stage: 'Touring', number: '6155550100', summary: '2 bd · $1,800 · Germantown', choices: [{ id: 'recM0000000000001', label: 'Eleven North #412' }],
+      tours: [{ id: 'recT0000000000001', community: 'Eleven North', status: 'Confirmed', time: '2026-12-04T17:00:00Z', when: 'Thu 12/4 11:00 AM', past: true, reaction: '', why: '', units: 1 }, { id: 'recT0000000000003', community: 'The Sample Lofts', status: 'Requested', time: '', when: '', past: false, reaction: '', why: '', units: 0 }] }],
+    post: [{ id: 'recX0000000000001', title: 'Test Renter · Post-tour', kind: 'Post-tour', drafted: '2026-12-04', phone: '6155550100', message: 'Hey Test, great touring with you today! What stood out?' }],
+  });
   if (path === 'searching') return Promise.resolve({ leads: [
     { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', summary: '2 bd · $1,800 · Germantown · move 1/15', spark: 'Matches Ready', ready: true, followUp: '2026-12-07', tours: ['Eleven North'], tourable: [{ id: 'recM0000000000009', community: 'The Sample Lofts', status: 'Loved' }], units: [
       { id: 'recM0000000000001', community: 'Eleven North', unit: '412', rent: 1795, sqft: 1040, plan: 'B2', avail: '2027-01-10', area: 'Germantown', skipped: false, include: true, link: 'https://app.sparkapt.com', commission: '50%', notes: '6 weeks free on 13 months' },
