@@ -82,6 +82,37 @@ function Toast(props) {
   return props.text ? html`<div class="toast" role="status">${props.text}</div>` : null;
 }
 
+// ---------- alerts (web push) ----------
+const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64u = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+async function pushOn(test) {
+  const reg = await navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' });
+  await navigator.serviceWorker.ready;
+  const { vapid } = await fetch('/api/app/config').then((r) => r.json());
+  let sub = await reg.pushManager.getSubscription();
+  const same = sub && sub.options && sub.options.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === vapid;
+  if (sub && !same) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(vapid) });
+  await api('push/subscribe', { endpoint: sub.endpoint, device: (navigator.userAgentData && navigator.userAgentData.platform) || 'Phone' });
+  if (test) await api('push/test', {});
+}
+function Alerts(props) {
+  const [state, setState] = useState(pushOK() ? Notification.permission : 'na');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (state === 'granted') pushOn(false).catch(() => {}); }, []);
+  if (state !== 'default') return null;
+  const on = async () => {
+    setBusy(true);
+    try {
+      const p = await Notification.requestPermission();
+      setState(p);
+      if (p === 'granted') { await pushOn(true); props.toast('Alerts on. A test alert is on its way.'); }
+    } catch (e) { props.toast('Couldn’t turn alerts on: ' + e.message); }
+    setBusy(false);
+  };
+  return html`<div class="card alerts"><div><b>Turn on alerts</b><small>A ping when a lead texts back, plus your tours each morning.</small></div><button class="b p" disabled=${busy} onClick=${on}>${busy ? '…' : 'Turn on'}</button></div>`;
+}
+
 // ---------- My Day ----------
 const WX = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Fog', 51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers', 95: 'Storms', 96: 'Storms', 99: 'Storms' };
 function useWeather() {
@@ -156,6 +187,7 @@ function MyDay(props) {
   return html`${head}<main>
     <div class="ring"><div class="rg" style=${`background:conic-gradient(var(--brass) ${pct * 3.6}deg, rgba(245,240,232,.1) 0)`}><i>${doneN}/${start}</i></div>
       <div class="t">${left ? `${left} thing${left === 1 ? '' : 's'} left` : 'All done ✓'}<small>${streak ? `${streak}-day streak` : 'Start a streak today'}</small></div></div>
+    <${Alerts} toast=${props.toast} />
     ${group('Lead flow', flow)}
     ${group('Business', biz, html`<a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></a>`)}
     ${n ? html`<${Link} class="nextup" href=${'/app/leads/' + n.id}><span class="av">${initials(n.name)}</span><span class="w"><span class="k">NEXT UP</span><b>${remind(n)}</b><small>${n.lastReply && /Texted back|Re-engaged/.test(n.reason) ? `"${n.lastReply}"` : n.reason}</small></span><span class="ar">›</span></${Link}>` : null}
@@ -356,7 +388,7 @@ function App() {
     body = html`<${Leads} setBadge=${setBadge} />`;
   } else {
     head = null;
-    body = html`<${MyDay} setBadge=${setBadge} />`;
+    body = html`<${MyDay} setBadge=${setBadge} toast=${setToast} />`;
   }
   return html`<div class="app">${head}${body}<${Toast} text=${toast} clear=${() => setToast('')} /><${Tabs} path=${p} badge=${badge} /></div>`;
 }
