@@ -74,7 +74,7 @@ function Tabs(props) {
     ${tab('/app/leads', '◉', 'Leads', p.startsWith('/app/leads'), props.badge)}
     ${tab('/app/searching', '⌕', 'Searching', p.startsWith('/app/searching'), 0)}
     ${tab('/app/tours', '⌖', 'Tours', p.startsWith('/app/tours'), 0)}
-    ${tab(AT + PAGES.leased, '⚿', 'Leased', false, 0)}
+    ${tab('/app/leased', '⚿', 'Leased', p.startsWith('/app/leased'), 0)}
   </nav>`;
 }
 function Toast(props) {
@@ -157,7 +157,7 @@ function MyDay(props) {
     { k: 'lists', l: 'Lists to approve', n: d.lists, w: 'Searching', href: '/app/searching' },
     { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: tours || 'Tours', href: '/app/tours' },
     { k: 'post', l: 'Post-tour texts', n: d.postTour, w: 'Tours', href: '/app/tours' },
-    { k: 'applied', l: 'Applications out', n: d.applied, w: 'Mark Leased ✓ when approved', href: AT + PAGES.leased },
+    { k: 'applied', l: 'Applications out', n: d.applied, w: 'Mark Leased ✓ when approved', href: '/app/leased' },
     { k: 'texts', l: 'Client texts to send', n: d.clientTexts, w: 'Clients', href: AT + PAGES.clients },
   ];
   const biz = [
@@ -387,7 +387,69 @@ function Tours(props) {
       })}
     </section>
     ${d.post.length > 0 && html`<section class="sec"><h3>Post-tour texts (${d.post.length})</h3>${d.post.map((x) => html`<${TextCard} key=${x.id} x=${x} busy=${busy} run=${run} />`)}</section>`}
-    <a class="next" href=${AT + PAGES.leased} target="_blank" rel="noreferrer"><span>Next: Leased</span><span>›</span></a>
+    <${Link} class="next" href="/app/leased"><span>Next: Leased</span><span>›</span></${Link}>
+  </main>`;
+}
+
+// ---------- Leased (stage 4) ----------
+const TERMS = [6, 9, 12, 13, 15];
+function LeaseForm(props) {
+  const c = props.c;
+  const [v, setV] = useState({ signed: c.signed, moveIn: c.moveIn, unit: c.unit, rate: String(c.rate ?? ''), term: String(c.term ?? '') });
+  const changed = {};
+  if (v.signed && v.signed !== c.signed) changed.signed = v.signed;
+  if (v.moveIn && v.moveIn !== c.moveIn) changed.moveIn = v.moveIn;
+  if (v.unit.trim() && v.unit.trim() !== c.unitSaved) changed.unit = v.unit.trim();
+  if (Number(v.rate) && Number(v.rate) !== Number(c.rateSaved)) changed.rate = Number(v.rate);
+  if (Number(v.term) && Number(v.term) !== Number(c.term)) changed.term = Number(v.term);
+  const n = Object.keys(changed).length;
+  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
+  return html`<div class="card" style="margin-bottom:10px">
+    <div class="nm" style="font-size:15px;font-weight:600">${c.name}</div>
+    <div class="meta">${c.community || 'No community yet'}${c.gaps.length ? ` · missing ${c.gaps.join(', ')}` : ' · details complete'}</div>
+    <div class="two" style="margin-top:8px"><label class="meta">Lease signed<input type="date" value=${v.signed} onInput=${set('signed')} /></label><label class="meta">Move-in<input type="date" value=${v.moveIn} onInput=${set('moveIn')} /></label></div>
+    <div class="two" style="margin-top:8px"><label class="meta">Unit #<input type="text" value=${v.unit} onInput=${set('unit')} /></label><label class="meta">Rent $/mo<input type="text" inputmode="numeric" value=${v.rate} onInput=${(e) => setV({ ...v, rate: e.target.value.replace(/[^0-9.]/g, '') })} /></label></div>
+    <div class="meta" style="margin-top:8px">Term (months)</div>
+    <div class="chips">${TERMS.map((t) => html`<button class=${'chip' + (v.term === String(t) ? ' on' : '')} onClick=${() => setV({ ...v, term: String(t) })}>${t}</button>`)}<input type="text" inputmode="numeric" placeholder="other" style="width:80px;min-height:36px" value=${TERMS.includes(Number(v.term)) ? '' : v.term} onInput=${(e) => setV({ ...v, term: e.target.value.replace(/[^0-9]/g, '') })} /></div>
+    <div class="btns" style="margin-top:8px"><button class="b p" disabled=${props.busy || !n} onClick=${() => props.run(() => api(`clients/${c.id}/act`, { action: 'lease', ...changed }))}>${n ? `Save ${n} change${n > 1 ? 's' : ''}` : 'Save'}</button>
+      ${!c.gaps.length && !c.ambivo && html`<button class="b" disabled=${props.busy} onClick=${() => props.run(() => api(`clients/${c.id}/act`, { action: 'ambivo' }))}>✓ Entered in Ambivo</button>`}</div>
+  </div>`;
+}
+function Leased(props) {
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(''); const [q, setQ] = useState({});
+  const load = () => api('leased').then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message));
+  useEffect(load, []);
+  const run = async (fn) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
+  if (!d) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading…</div>`}</main>`;
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    <section class="sec"><h3>Applied (${d.applied.length})</h3>
+      ${!d.applied.length ? html`<div class="empty">No applications out. Mark one with Applied → on Tours.</div>` : null}
+      ${d.applied.map((r) => {
+        const tel = String(r.number || '').replace(/[^0-9+]/g, '');
+        const u = r.units[0];
+        return html`<div class="card" style="margin-bottom:10px" key=${r.id}>
+          <${Link} class="nm" href=${'/app/leads/' + r.id}>${r.name} ›</${Link}>
+          <div style="margin-top:6px"><span class="pill br">${r.units.length ? r.units.map((x) => x.name).join(', ') : 'Unit not set'}</span>${r.link && html`<a class="lnk" href=${r.link} target="_blank" rel="noreferrer">Application ↗</a>`}</div>
+          <div class="btns" style="margin-top:8px">${ask === r.id
+            ? html`<span class="meta" style="align-self:center">Approved and leased${u ? ` at ${u.name}` : ''}?</span><button class="b p" disabled=${busy} onClick=${() => { setAsk(''); run(() => api(`leads/${r.id}/act`, { action: 'leased' })); }}>Yes, leased</button><button class="b" onClick=${() => setAsk('')}>Cancel</button>`
+            : html`<button class="b p" disabled=${busy} onClick=${() => setAsk(r.id)}>Leased ✓</button><button class="b" disabled=${busy} onClick=${() => run(() => api(`leads/${r.id}/act`, { action: 'notApproved' }))}>Not approved → Searching</button>${tel && html`<a class="b" href=${'tel:' + tel}>Call</a>`}`}</div>
+        </div>`;
+      })}
+    </section>
+    ${d.fill.length > 0 && html`<section class="sec"><h3>Lease details to fill (${d.fill.length})</h3>
+      <p class="meta" style="margin:0 2px 8px">New clients from the last 120 days. Unit and rent come prefilled from the leased unit. Then tick Entered in Ambivo.</p>
+      ${d.fill.map((c) => html`<${LeaseForm} key=${c.id} c=${c} busy=${busy} run=${run} />`)}</section>`}
+    ${d.comms.length > 0 && html`<section class="sec"><h3>Invoices and payouts to match (${d.comms.length})</h3>
+      ${d.comms.map((x) => {
+        const t = (q[x.id] || '').toLowerCase().trim();
+        const hits = t.length >= 2 ? d.clients.filter((c) => c.name.toLowerCase().includes(t)).slice(0, 6) : [];
+        return html`<div class="card" style="margin-bottom:8px" key=${x.id}><b>${x.title}</b><div class="meta">${x.sub}</div>
+          <input type="text" style="margin-top:8px" placeholder="Type the client's name" value=${q[x.id] || ''} onInput=${(e) => setQ({ ...q, [x.id]: e.target.value })} />
+          ${hits.length > 0 && html`<div class="btns" style="margin-top:8px">${hits.map((c) => html`<button class="b" disabled=${busy} onClick=${() => run(() => api(`commission/${x.id}/act`, { clientId: c.id }))}>${c.name}</button>`)}</div>`}</div>`;
+      })}</section>`}
+    <a class="next" href=${AT + PAGES.clients} target="_blank" rel="noreferrer"><span>Next: Clients</span><span>›</span></a>
   </main>`;
 }
 
@@ -541,6 +603,9 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/leased')) {
+    head = html`<${Header} kicker="Stage 4 of 5" title="Leased" />`;
+    body = html`<${Leased} toast=${setToast} />`;
   } else if (p.startsWith('/app/tours')) {
     head = html`<${Header} kicker="Stage 3 of 5" title="Tours" />`;
     body = html`<${Tours} toast=${setToast} />`;
@@ -569,6 +634,12 @@ function demo(path) {
   ];
   if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [{ date: ctDate(-1) }], next: { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', reason: 'Texted back', lastReply: 'Saturday works! Can we see Eleven North first?' }, tourList: [{ community: 'Eleven North', time: '11:00 AM' }] });
   if (path === 'leads') return Promise.resolve({ leads });
+  if (path === 'leased') return Promise.resolve({
+    applied: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', link: 'https://example.com/apply', units: [{ id: 'recM0000000000001', name: 'Eleven North #412' }] }],
+    fill: [{ id: 'recC0000000000001', name: 'Example Client', community: 'Demo Flats', gaps: ['Lease Signed', 'Term'], ambivo: false, signed: '', moveIn: '2027-01-02', unit: '208', unitSaved: '208', rate: 1720, rateSaved: 1720, term: '' }],
+    comms: [{ id: 'recO0000000000001', title: 'Invoice $850', sub: 'Email says: Example C. · Demo Flats' }],
+    clients: [{ id: 'recC0000000000001', name: 'Example Client' }, { id: 'recC0000000000002', name: 'Sample Client' }],
+  });
   if (path === 'tours') return Promise.resolve({
     today: [{ id: 'recT0000000000001', community: 'Eleven North', time: '11:00 AM', who: 'Test Renter', hasEmail: true }],
     sends: [{ id: 'recT0000000000002', community: 'Demo Flats', who: 'Sample Lead', when: 'Sat 12/6 2:00 PM', email: 'leasing@example.com', preview: 'Hi Demo Flats team, I would like to schedule a tour…' }],
