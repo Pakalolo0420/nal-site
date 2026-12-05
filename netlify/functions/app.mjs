@@ -11,7 +11,7 @@ const ALLOWED = ['andres@nashapts.com'];
 const COOKIE = 'nal_app';
 const MAX_AGE = 90 * 86400;
 
-const T = { leads: 'tbl9TFoNevljjFNSA', tours: 'tblCNr19fp1fayXLY', texts: 'tbl1oD9cEbo6Roynr', posts: 'tblPIFwsSaZuvu7bn', runs: 'tblfgU9H3loaYXO0F' };
+const T = { matches: 'tbl13JRaU0dXFKt1Y', leads: 'tbl9TFoNevljjFNSA', tours: 'tblCNr19fp1fayXLY', texts: 'tbl1oD9cEbo6Roynr', posts: 'tblPIFwsSaZuvu7bn', runs: 'tblfgU9H3loaYXO0F' };
 const L = {
   name: 'fld8u0JKJLcMhderA', number: 'fldtRo2SjPbIibgGk', stage: 'fldKXV3q24rzwO6x3', lostReason: 'fldN6AKcN3hlAl1um',
   lostNote: 'fldqVdtENeZex3vrv', leasedElsewhere: 'fldEUQtyGqyIcuDja', meeting: 'fld4YXz1PJHGYbZ0M', followUp: 'fld5gQLuiJ9wiPNzY',
@@ -19,9 +19,11 @@ const L = {
   sparkStatus: 'fldjHeLPeF3yr5xDT', daysInStage: 'fldTnqN9XTNu5vnOD', log: 'fldBR7XEnlJwRKED2', lastReply: 'fld66KLH4ypgbANnx',
   lastReplyAt: 'fldHUld77bTYtQAWY', reason: 'fldkEi08GZ4Hx8Uqt', searchSummary: 'fldySKvLGRd5JQXRZ', textMessage: 'fldzcYnweT9V7YIdn',
   searchReview: 'fld6ydEpUrn113Nad', source: 'fldP39bWeIU44nLpE', created: 'fldvIJQneIopCybh4', fromPost: 'fldzqCj2mVST66NPN',
-  fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff',
+  fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS',
 };
 const TO = { lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', isToday: 'fld5nM274GJo2Z8k3' };
+// Search Matches. Commission is deliberately not read: it never leaves Airtable/SparkAPT.
+const M = { lead: 'fld2PdN7hzYqUtkDr', community: 'fldafi1CFErrbbe8y', unit: 'fldhAvZ9NDPkFusDT', status: 'fldTvEsHsqGhStYMJ', draftTour: 'fld3yiWhKPho708ZY', tours: 'fldv3hUONoz4Iv68j', rent: 'fldWCP1DDmBke2pz4', include: 'fld9hagl3t98tKrqC', sqft: 'fldClWKVjHKDjhf0I', avail: 'fldjoNbDG5eRmHChy', plan: 'fldIz3X4P4ucspF45', notes: 'fldbXBE2X7XOXM3KK', area: 'fldXBi8clvFst7NlY', link: 'fldBpcbbT0I3HUQTE' };
 const X = { kind: 'fldGFhdJp0acj7i3D', status: 'fld9LGOIdTbDIXCpA' };
 const PQ = { status: 'fld5Ut4f76OSTkt3w', drafted: 'fld2DBN4QcYu9eyNk' };
 const MR = { date: 'fldyvJqNBAHcxF3qA', doneAt: 'fld42jilFfVHQwFmU' };
@@ -215,6 +217,11 @@ async function act(req, id) {
     case 'done':
       fields[L.doneToday] = true; text = 'Done for today';
       break;
+    case 'sendList': {
+      const n = Math.max(1, Math.min(200, Math.round(Number(b.n) || 0)));
+      fields[L.sendList] = true; text = `Send list approved (${n} unit${n === 1 ? '' : 's'}) · sending now`;
+      break;
+    }
     case 'lost': {
       const reason = String(b.reason || '');
       if (!LOST.includes(reason)) return json({ error: 'bad reason' }, 400);
@@ -237,6 +244,45 @@ async function act(req, id) {
   if (touch) { fields[L.touches] = (Number(f0[L.touches]) || 0) + 1; fields[L.lastTouch] = new Date().toISOString(); }
   await at(`${T.leads}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
   return json({ ok: true, said: text });
+}
+
+// ---------- Searching (stage 2) ----------
+async function searching() {
+  const [leads, matches, tours] = await Promise.all([
+    all(T.leads, [L.name, L.number, L.searchSummary, L.sparkStatus, L.followUp, L.stage], "OR({Stage}='Searching',{SparkAPT Status}='Matches Ready')"),
+    all(T.matches, [M.lead, M.community, M.unit, M.status, M.draftTour, M.tours, M.rent, M.include, M.sqft, M.avail, M.plan, M.notes, M.area, M.link], "AND(OR({Status}='Found',{Status}='Skipped',{Status}='Loved',{Status}='Liked'),OR({Found On}='',IS_AFTER({Found On},DATEADD(TODAY(),-150,'days'))))"),
+    all(T.tours, [TO.lead, TO.community, TO.status], "{Status}!='Cancelled'"),
+  ]);
+  const ids = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : x.id)) : []);
+  const ready = (r) => sel(r.fields[L.sparkStatus]) === 'Matches Ready';
+  const out = leads.map((r) => {
+    const lm = matches.filter((m) => ids(m.fields[M.lead]).includes(r.id));
+    const lt = tours.filter((t) => ids(t.fields[TO.lead]).includes(r.id));
+    const openComm = new Set(lt.map((t) => String(t.fields[TO.community] || '').toLowerCase()));
+    const tourable = new Map();
+    lm.forEach((m) => {
+      const st = sel(m.fields[M.status]); const c = String(m.fields[M.community] || '');
+      if (['Loved', 'Liked'].includes(st) && !ids(m.fields[M.tours]).length && !m.fields[M.draftTour] && !openComm.has(c.toLowerCase()) && !tourable.has(c)) tourable.set(c, { id: m.id, community: c, status: st });
+    });
+    const units = lm.filter((m) => ['Found', 'Skipped'].includes(sel(m.fields[M.status]))).map((m) => {
+      const f = m.fields;
+      return { id: m.id, community: f[M.community] || '', unit: f[M.unit] || '', rent: Number(f[M.rent]) || 0, sqft: Number(f[M.sqft]) || 0, plan: f[M.plan] || '', avail: f[M.avail] || '', area: f[M.area] || '', skipped: sel(f[M.status]) === 'Skipped', include: !!f[M.include], link: f[M.link] || '', notes: String(f[M.notes] || '').slice(0, 600) };
+    });
+    const f = r.fields;
+    return { id: r.id, name: f[L.name] || 'Unnamed', number: f[L.number] || '', summary: f[L.searchSummary] || '', spark: sel(f[L.sparkStatus]), ready: ready(r), followUp: f[L.followUp] || '', units, tourable: [...tourable.values()], tours: lt.map((t) => t.fields[TO.community] || '').filter(Boolean) };
+  }).sort((a, b) => Number(b.ready) - Number(a.ready) || a.name.localeCompare(b.name));
+  return json({ leads: out });
+}
+async function matchAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const cur = await at(`${T.matches}/${id}?returnFieldsByFieldId=true`);
+  const label = `${cur.fields[M.community] || 'Unit'}${cur.fields[M.unit] ? ' #' + cur.fields[M.unit] : ''}`;
+  let fields; let said;
+  if (b.action === 'include') { fields = { [M.include]: !!b.on }; said = `${label} ${b.on ? 'added to' : 'taken off'} the list`; }
+  else if (b.action === 'tour') { fields = { [M.draftTour]: true }; said = `Tour started: ${cur.fields[M.community] || ''}`; }
+  else return json({ error: 'bad action' }, 400);
+  await at(`${T.matches}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields }) });
+  return json({ ok: true, said });
 }
 
 // ---------- push alerts ----------
@@ -268,6 +314,9 @@ export default async (req) => {
     if (path === 'me') return json({ email });
     if (path === 'day') return await day();
     if (path === 'leads') return await leadsList();
+    if (path === 'searching') return await searching();
+    const mm = path.match(/^matches\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (mm && req.method === 'POST') return await matchAct(req, mm[1]);
     if (path === 'push/subscribe' && req.method === 'POST') return await subscribe(req);
     if (path === 'push/alert') return await lastAlert();
     if (path === 'push/test' && req.method === 'POST') return json(await send({ title: 'NashApts alerts are on', body: 'You’ll get a ping when a lead texts back and a tour list each morning.', url: '/app/' }));
