@@ -189,30 +189,43 @@ function MailCard(props) {
   </div>`;
 }
 function Todos(props) {
-  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [shown, setShown] = useState(10);
+  // A short list of what needs doing; tap a row to open just that list right under it (one open at a time), so nothing sits at the bottom of a long page.
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [shown, setShown] = useState(10); const [open, setOpen] = useState('');
   const load = () => api('todos').then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message));
   useEffect(load, []);
   const run = async (body) => { setBusy(true); try { const r = await api('todos/act', body); props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
   if (!d) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading to-dos…</div>`}</main>`;
-  const none = !d.web && !d.errands.length && !d.flags.length && !d.signups.length && !d.leasing.length && !d.visits.length;
+  const errands = () => html`<p class="meta" style="margin:0 2px 8px">Didn't happen puts it back to Open so the field scheduler books it again.</p>
+    ${d.errands.map((f) => html`<div class="card" style="margin-bottom:8px"><b>${f.name}</b><div class="meta">${f.type} · ${f.when}</div><div class="btns" style="margin-top:8px"><button class="b p" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: true })}>✓ Done</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: false })}>Didn't happen</button></div></div>`)}`;
+  const flags = () => html`<p class="meta" style="margin:0 2px 8px">The live check couldn't decide these on its own. Pick what's true; the flag clears.</p>
+    ${d.flags.map((p) => { const live = p.status === 'Posted' || p.status === 'Renew Due'; return html`<div class="card" style="margin-bottom:8px"><b>${p.title}</b><div class="meta">${[p.community, p.status].filter(Boolean).join(' · ')}</div><div class="reply">${p.flag}</div>
+      <div class="btns">${live ? html`<button class="b x" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'retire' })}>Retire it</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'still' })}>Still live</button>`
+        : html`<button class="b p" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'live' })}>This is the one: mark live</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'not' })}>Not this one</button>`}${p.url ? html`<a class="b" href=${p.url} target="_blank" rel="noreferrer">See listing</a>` : null}</div></div>`; })}`;
+  const signups = () => html`<p class="meta" style="margin:0 2px 8px">Not paying yet. Locator-agreement emails sit in nashapartments Drafts.</p>
+    ${d.signups.map((p) => { const tel = String(p.phone || '').replace(/[^0-9+]/g, ''); return html`<div class="card" style="margin-bottom:8px"><${Link} class="nm" href=${'/app/communities/' + p.id}>${p.name} ›</${Link}><div class="meta">${[p.area, p.manager, p.status || 'Not contacted', p.due && 'due ' + shortDay(p.due)].filter(Boolean).join(' · ')}</div>${p.last && html`<div class="meta">Last: ${p.last}</div>`}
+      <div class="btns" style="margin-top:8px">${tel && html`<a class="b" href=${'tel:' + tel}>Call</a>`}${p.email && html`<a class="b" href=${'mailto:' + p.email}>Email</a>`}
+        ${[['emailSent', 'Email sent', 'p'], ['called', 'Called'], ['talking', 'Talking'], ['agreement', 'Agreement sent'], ['week', '1 week'], ['signed', 'Signed', 'p'], ['no', 'Not interested', 'x']].map(([k, l, t]) => html`<button class=${'b' + (t ? ' ' + t : '')} disabled=${busy} onClick=${() => run({ kind: 'signup', id: p.id, do: k })}>${l}</button>`)}</div></div>`; })}`;
+  const leasing = () => html`${d.leasing.slice(0, shown).map((x) => html`<${MailCard} key=${x.id} x=${x} busy=${busy} act=${(b) => run({ kind: 'leasing', id: x.id, ids: x.ids, ...b })} />`)}
+    ${d.leasing.length > shown && html`<button class="b" onClick=${() => setShown(shown + 10)}>Show ${Math.min(10, d.leasing.length - shown)} more</button>`}`;
+  const visits = () => html`<p class="meta" style="margin:0 2px 8px">When they reply with a time, the morning field check books it.</p>
+    ${d.visits.map((x) => html`<${MailCard} key=${x.id} x=${x} busy=${busy} skip=${true} act=${(b) => run({ kind: 'visit', id: x.id, ...b })} />`)}`;
+  const rows = [
+    ['errands', 'Past errands: done?', 'Mark done or put back', d.errands.length, errands],
+    ['flags', 'Marketplace posts to check', 'The live check needs your call', d.flags.length, flags],
+    ['signups', 'Communities to sign up', 'Not paying yet', d.signups.length, signups],
+    ['leasing', 'Leasing questions to send', 'Review and send from nashapartments', d.leasing.length, leasing],
+    ['visits', 'Photo visit requests to send', 'Ask the office for a time', d.visits.length, visits],
+  ].filter((r) => r[3] > 0);
+  const none = !d.web && !rows.length;
   return html`<main>${err && html`<div class="err">${err}</div>`}
-    ${none && html`<div class="empty">Nothing else to do right now.</div>`}
+    ${none && html`<div class="empty" style="padding:24px 12px">Nothing else to do right now.</div>`}
     ${d.web > 0 && html`<${Link} class="count" href=${d.shoots}><span class="n">${d.web}</span><span class="l"><b>Website photos to approve</b><small>Opens Shoots</small></span><span class="ar">›</span></${Link}>`}
-    ${d.errands.length > 0 && html`<section class="sec"><h3>Past errands: done? (${d.errands.length})</h3><p class="meta" style="margin:-4px 2px 8px">Didn't happen puts it back to Open so the field scheduler books it again.</p>
-      ${d.errands.map((f) => html`<div class="card" style="margin-bottom:8px"><b>${f.name}</b><div class="meta">${f.type} · ${f.when}</div><div class="btns" style="margin-top:8px"><button class="b p" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: true })}>✓ Done</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: false })}>Didn't happen</button></div></div>`)}</section>`}
-    ${d.flags.length > 0 && html`<section class="sec"><h3>Marketplace posts to check (${d.flags.length})</h3><p class="meta" style="margin:-4px 2px 8px">The live check couldn't decide these on its own. Pick what's true; the flag clears.</p>
-      ${d.flags.map((p) => { const live = p.status === 'Posted' || p.status === 'Renew Due'; return html`<div class="card" style="margin-bottom:8px"><b>${p.title}</b><div class="meta">${[p.community, p.status].filter(Boolean).join(' · ')}</div><div class="reply">${p.flag}</div>
-        <div class="btns">${live ? html`<button class="b x" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'retire' })}>Retire it</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'still' })}>Still live</button>`
-          : html`<button class="b p" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'live' })}>This is the one: mark live</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'not' })}>Not this one</button>`}${p.url ? html`<a class="b" href=${p.url} target="_blank" rel="noreferrer">See listing</a>` : null}</div></div>`; })}</section>`}
-    ${d.signups.length > 0 && html`<section class="sec"><h3>Communities to sign up (${d.signups.length})</h3><p class="meta" style="margin:-4px 2px 8px">Not paying yet. Locator-agreement emails sit in nashapartments Drafts.</p>
-      ${d.signups.map((p) => { const tel = String(p.phone || '').replace(/[^0-9+]/g, ''); return html`<div class="card" style="margin-bottom:8px"><${Link} class="nm" href=${'/app/communities/' + p.id}>${p.name} ›</${Link}><div class="meta">${[p.area, p.manager, p.status || 'Not contacted', p.due && 'due ' + shortDay(p.due)].filter(Boolean).join(' · ')}</div>${p.last && html`<div class="meta">Last: ${p.last}</div>`}
-        <div class="btns" style="margin-top:8px">${tel && html`<a class="b" href=${'tel:' + tel}>Call</a>`}${p.email && html`<a class="b" href=${'mailto:' + p.email}>Email</a>`}
-          ${[['emailSent', 'Email sent', 'p'], ['called', 'Called'], ['talking', 'Talking'], ['agreement', 'Agreement sent'], ['week', '1 week'], ['signed', 'Signed', 'p'], ['no', 'Not interested', 'x']].map(([k, l, t]) => html`<button class=${'b' + (t ? ' ' + t : '')} disabled=${busy} onClick=${() => run({ kind: 'signup', id: p.id, do: k })}>${l}</button>`)}</div></div>`; })}</section>`}
-    ${d.leasing.length > 0 && html`<section class="sec"><h3>Leasing questions to send (${d.leasing.length})</h3>
-      ${d.leasing.slice(0, shown).map((x) => html`<${MailCard} key=${x.id} x=${x} busy=${busy} act=${(b) => run({ kind: 'leasing', id: x.id, ids: x.ids, ...b })} />`)}
-      ${d.leasing.length > shown && html`<button class="b" onClick=${() => setShown(shown + 10)}>Show ${Math.min(10, d.leasing.length - shown)} more</button>`}</section>`}
-    ${d.visits.length > 0 && html`<section class="sec"><h3>Photo visit requests to send (${d.visits.length})</h3><p class="meta" style="margin:-4px 2px 8px">When they reply with a time, the morning field check books it.</p>
-      ${d.visits.map((x) => html`<${MailCard} key=${x.id} x=${x} busy=${busy} skip=${true} act=${(b) => run({ kind: 'visit', id: x.id, ...b })} />`)}</section>`}
+    ${rows.map(([k, l, sub, n, body]) => html`<button class="count" style="width:100%;text-align:left" onClick=${() => setOpen(open === k ? '' : k)}><span class="n">${n}</span><span class="l"><b>${l}</b><small>${sub}</small></span><span class="ar">${open === k ? '▾' : '›'}</span></button>
+      ${open === k && html`<div style="margin:6px 0 14px">${body()}</div>`}`)}
+    <section class="sec"><h3>Go to</h3>
+      <${Link} class="count" href="/app/shoots"><span class="n">📷</span><span class="l"><b>Shoots</b><small>Shoot list, booking, website photos</small></span><span class="ar">›</span></${Link}>
+      <${Link} class="count" href="/app/posts"><span class="n">✎</span><span class="l"><b>Post Queue</b><small>Review, drawings, queue, new post, winners</small></span><span class="ar">›</span></${Link}>
+    </section>
   </main>`;
 }
 
