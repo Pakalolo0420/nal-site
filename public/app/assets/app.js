@@ -75,6 +75,7 @@ function Tabs(props) {
     ${tab('/app/searching', '⌕', 'Searching', p.startsWith('/app/searching'), 0)}
     ${tab('/app/tours', '⌖', 'Tours', p.startsWith('/app/tours'), 0)}
     ${tab('/app/leased', '⚿', 'Leased', p.startsWith('/app/leased'), 0)}
+    ${tab('/app/clients', '☆', 'Clients', p.startsWith('/app/clients'), 0)}
   </nav>`;
 }
 function Toast(props) {
@@ -158,7 +159,7 @@ function MyDay(props) {
     { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: tours || 'Tours', href: '/app/tours' },
     { k: 'post', l: 'Post-tour texts', n: d.postTour, w: 'Tours', href: '/app/tours' },
     { k: 'applied', l: 'Applications out', n: d.applied, w: 'Mark Leased ✓ when approved', href: '/app/leased' },
-    { k: 'texts', l: 'Client texts to send', n: d.clientTexts, w: 'Clients', href: AT + PAGES.clients },
+    { k: 'texts', l: 'Client texts to send', n: d.clientTexts, w: 'Clients', href: '/app/clients' },
   ];
   const biz = [
     { k: 'review', l: 'Posts to review', n: d.review, w: 'Post Queue', href: AT + PAGES.pq },
@@ -334,7 +335,8 @@ function TextCard(props) {
     <textarea value=${v} onInput=${(e) => setV(e.target.value)}></textarea>
     <div class="btns" style="margin-top:8px">${skip
       ? html`<span class="meta" style="align-self:center">Skip this text? It won't be drafted again.</span><button class="b x" disabled=${props.busy} onClick=${() => props.run(() => api(`texts/${x.id}/act`, { action: 'skip' }))}>Yes, skip</button><button class="b" onClick=${() => setSkip(false)}>Cancel</button>`
-      : html`<button class="b p" disabled=${props.busy || noPhone || !v.trim()} onClick=${() => props.run(() => api(`texts/${x.id}/act`, { action: 'send', message: v }))}>Send</button><button class="b" disabled=${props.busy} onClick=${() => setSkip(true)}>Skip</button>`}</div>
+      : html`<button class="b p" disabled=${props.busy || noPhone || !v.trim()} onClick=${() => props.run(() => api(`texts/${x.id}/act`, { action: 'send', message: v }))}>Send</button><button class="b" disabled=${props.busy} onClick=${() => setSkip(true)}>Skip</button>${props.extra || null}`}</div>
+    ${props.below || null}
   </div>`;
 }
 function Tours(props) {
@@ -449,7 +451,37 @@ function Leased(props) {
           <input type="text" style="margin-top:8px" placeholder="Type the client's name" value=${q[x.id] || ''} onInput=${(e) => setQ({ ...q, [x.id]: e.target.value })} />
           ${hits.length > 0 && html`<div class="btns" style="margin-top:8px">${hits.map((c) => html`<button class="b" disabled=${busy} onClick=${() => run(() => api(`commission/${x.id}/act`, { clientId: c.id }))}>${c.name}</button>`)}</div>`}</div>`;
       })}</section>`}
-    <a class="next" href=${AT + PAGES.clients} target="_blank" rel="noreferrer"><span>Next: Clients</span><span>›</span></a>
+    <${Link} class="next" href="/app/clients"><span>Next: Clients</span><span>›</span></${Link}>
+  </main>`;
+}
+
+// ---------- Clients (stage 5) ----------
+const ClientInfo = (c) => html`<div class="reply" style="margin-top:8px">${[c.community && `Community: ${c.community}`, c.unit && `Unit: ${c.unit}`, c.moveIn && `Move-in: ${c.moveIn}`, c.end && `Lease ends: ${c.end}`].filter(Boolean).join('\n') || 'No lease details yet.'}</div>`;
+function Clients(props) {
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(''); const [q, setQ] = useState({}); const [hits, setHits] = useState({});
+  const load = () => api('clients').then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message));
+  useEffect(load, []);
+  const run = async (fn) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
+  const search = (id, v) => { setQ({ ...q, [id]: v }); if (v.trim().length >= 2) api('props?q=' + encodeURIComponent(v.trim())).then((r) => setHits((h) => ({ ...h, [id]: r.props }))).catch(() => {}); else setHits((h) => ({ ...h, [id]: [] })); };
+  if (!d) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading clients…</div>`}</main>`;
+  const nothing = !d.texts.length && !d.renew.length && !d.waiting.length && !d.media.length;
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    ${nothing && html`<div class="empty">No clients need you today.</div>`}
+    ${d.texts.length > 0 && html`<section class="sec"><h3>Texts to send (${d.texts.length})</h3>${d.texts.map((x) => html`<${TextCard} key=${x.id} x=${x} busy=${busy} run=${run}
+      extra=${x.client ? html`<button class=${'b' + (open === x.id ? ' on' : '')} onClick=${() => setOpen(open === x.id ? '' : x.id)}>Client details</button>` : null}
+      below=${x.client && open === x.id ? ClientInfo(x.client) : null} />`)}</section>`}
+    ${d.renew.length > 0 && html`<section class="sec"><h3>Lease ending: what are they doing? (${d.renew.length})</h3>${d.renew.map((c) => html`<div class="card" style="margin-bottom:8px" key=${c.id}><b>${c.name}</b>
+      <div class="meta">${[c.community, c.end && `lease ends ${c.end}`, c.notice && `notice by ${c.notice}`].filter(Boolean).join(' · ')}</div>
+      <div class="btns" style="margin-top:8px">${['Renewing', 'Search Again', 'Leaving Nashville', 'Realtor'].map((o) => html`<button class="b" disabled=${busy} onClick=${() => run(() => api(`clients/${c.id}/act`, { action: 'renew', value: o }))}>${o}</button>`)}</div></div>`)}</section>`}
+    ${d.waiting.length > 0 && html`<section class="sec"><h3>Waiting on me (${d.waiting.length})</h3>${d.waiting.map((c) => html`<div class="card" style="margin-bottom:8px" key=${c.id}><b>${c.name}</b><div class="meta">${c.waiting}</div>
+      <div class="btns" style="margin-top:8px"><button class=${'b' + (open === c.id ? ' on' : '')} onClick=${() => setOpen(open === c.id ? '' : c.id)}>Details</button><button class="b p" disabled=${busy} onClick=${() => run(() => api(`clients/${c.id}/act`, { action: 'done' }))}>Done today</button></div>
+      ${open === c.id && ClientInfo(c)}</div>`)}</section>`}
+    ${d.media.length > 0 && html`<section class="sec"><h3>Photos to file (${d.mediaTotal})</h3>${d.media.map((m) => html`<div class="card" style="margin-bottom:8px" key=${m.id}>
+      ${m.link ? html`<a class="lnk" style="font-size:14px" href=${m.link} target="_blank" rel="noreferrer">${m.file} ↗</a>` : html`<b>${m.file}</b>`}<div class="meta">${m.sub}</div>
+      <input type="text" style="margin-top:8px" placeholder="Type the community" value=${q[m.id] || ''} onInput=${(e) => search(m.id, e.target.value)} />
+      ${(hits[m.id] || []).length > 0 && html`<div class="btns" style="margin-top:8px">${hits[m.id].map((p) => html`<button class="b" disabled=${busy} onClick=${() => run(() => api(`media/${m.id}/act`, { propId: p.id }))}>${p.name}</button>`)}</div>`}</div>`)}</section>`}
   </main>`;
 }
 
@@ -603,6 +635,9 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/clients')) {
+    head = html`<${Header} kicker="Stage 5 of 5" title="Clients" />`;
+    body = html`<${Clients} toast=${setToast} />`;
   } else if (p.startsWith('/app/leased')) {
     head = html`<${Header} kicker="Stage 4 of 5" title="Leased" />`;
     body = html`<${Leased} toast=${setToast} />`;
@@ -634,6 +669,13 @@ function demo(path) {
   ];
   if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [{ date: ctDate(-1) }], next: { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', reason: 'Texted back', lastReply: 'Saturday works! Can we see Eleven North first?' }, tourList: [{ community: 'Eleven North', time: '11:00 AM' }] });
   if (path === 'leads') return Promise.resolve({ leads });
+  if (path === 'clients') return Promise.resolve({
+    texts: [{ id: 'recX0000000000002', title: 'Example Client · Week Before', kind: 'Week Before', drafted: '2026-12-03', phone: '6155550102', message: 'Hey! One week until move-in at Demo Flats. Anything I can help with?', client: { id: 'recC0000000000001', name: 'Example Client', community: 'Demo Flats', unit: '208', moveIn: 'Jan 2, 2027', end: '' } }],
+    renew: [{ id: 'recC0000000000002', name: 'Sample Client', community: 'Example Yards', unit: '1103', moveIn: '', end: 'Feb 28, 2027', notice: 'Dec 30, 2026' }],
+    waiting: [{ id: 'recC0000000000003', name: 'Demo Client', community: '', unit: '', moveIn: '', end: '', waiting: 'Invoice not paid after 45 days' }],
+    media: [{ id: 'recP0000000000001', file: 'IMG_2041.jpg', link: 'https://drive.google.com', sub: 'Dec 3, 2:14 PM' }], mediaTotal: 1,
+  });
+  if (path.startsWith('props')) return Promise.resolve({ props: [{ id: 'recQ0000000000001', name: 'Demo Flats' }] });
   if (path === 'leased') return Promise.resolve({
     applied: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', link: 'https://example.com/apply', units: [{ id: 'recM0000000000001', name: 'Eleven North #412' }] }],
     fill: [{ id: 'recC0000000000001', name: 'Example Client', community: 'Demo Flats', gaps: ['Lease Signed', 'Term'], ambivo: false, signed: '', moveIn: '2027-01-02', unit: '208', unitSaved: '208', rate: 1720, rateSaved: 1720, term: '' }],
