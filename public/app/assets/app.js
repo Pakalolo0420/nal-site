@@ -1,0 +1,342 @@
+// NashApts Dashboard app (nashapts.com/app), v1 Dec 4, 2026: My Day + Leads + lead card.
+// Data comes only from /api/app/* (Netlify functions → Airtable). Nothing is stored in the browser except the sign-in cookie.
+import { html, render, useState, useEffect, useMemo, useRef } from '/vendor/preact/htm-preact-standalone-3.1.1.js';
+
+const AT = 'https://airtable.com/apptje1j6eTAYuPos/';
+const PAGES = { searching: 'pagUhlZoqgcrjPrZW', tours: 'pagGmoSIrvOOhQelV', leased: 'pagPA6wL0Q7sAjXGK', clients: 'pagqYiWfr4hqIZIzd', pq: 'pag998hHpSM4yE4jw', todos: 'pagZUBmjv9di79av7', call: 'pagO5rYBIArwgtiD0', quickAdd: 'pag8qADNItblnRUg7' };
+const STAGE_ORDER = ['New', 'Re-engaged', 'Reaching Out', 'Call Scheduled', 'Searching', 'Touring', 'Applied', 'Nurture', 'No stage'];
+const CLOSED = ['Leased', 'Lost'];
+const LOST = [
+  { r: 'Ghosted' }, { r: 'No Longer Searching' }, { r: 'Denied' }, { r: 'Leased Private Rental', leased: true }, { r: 'Leased Non-Paying Apt', leased: true },
+  { r: 'Disqualified', fit: true }, { r: 'Resource List Only', fit: true }, { r: 'Spam' }, { r: 'Duplicate' }, { r: 'Other', note: true },
+];
+const FIT = ['Recent eviction', 'Felony', 'Sex offense', 'Bankruptcy', 'Budget too low', 'Too many pets', 'Section 8 / voucher', 'Veteran', 'Outside area'];
+const FOLLOW = [['Tomorrow', 1], ['3 days', 3], ['1 week', 7], ['2 weeks', 14], ['1 month', 30]];
+const SEARCH_REVIEW_LINK = 'https://calendar.app.google/j7LZTjnJfCbvgJEq7';
+const DEMO = location.hostname === 'localhost' && new URLSearchParams(location.search).has('demo');
+
+// ---------- tiny router ----------
+let setPathGlobal = () => {};
+function go(to) {
+  history.pushState(null, '', to);
+  setPathGlobal(location.pathname + location.search);
+  window.scrollTo(0, 0);
+}
+function Link(props) {
+  const ext = props.href.startsWith('http') || props.href.startsWith('tel:') || props.href.startsWith('sms:');
+  return html`<a class=${props.class} href=${props.href} onClick=${(e) => { if (ext || e.metaKey || e.ctrlKey) return; e.preventDefault(); go(props.href); }}>${props.children}</a>`;
+}
+
+// ---------- data ----------
+let onSignedOut = () => {};
+async function api(path, body) {
+  if (DEMO) return demo(path, body);
+  const r = await fetch('/api/app/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' } : { credentials: 'same-origin' });
+  if (r.status === 401) { onSignedOut(); throw new Error('Signed out'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ? j.error + (j.detail ? ` (${j.detail})` : '') : `Error ${r.status}`);
+  return j;
+}
+let listCache = null; // last lead list, for ‹ › on the card
+
+// ---------- helpers ----------
+const ctDate = (o = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + o * 86400000));
+const fmtWhen = (iso) => iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const ten = (n) => String(n || '').replace(/\D/g, '').slice(-10);
+const first = (name) => (name || '').trim().split(/\s+/)[0] || 'there';
+const priority = (r) => [/Lost check back/, /Tour today/, /Texted back|Re-engaged/, /Call today/, /Needs a tour time/, /Log tour reaction/, /New today/, /Follow-up/, /SparkAPT/].findIndex((re) => re.test(r)) >>> 0;
+function smsHref(number, body) {
+  const t = ten(number);
+  return t.length === 10 ? `sms:+1${t}?body=${encodeURIComponent(body || '')}` : '';
+}
+function ctLocalToIso(day, hm) {
+  // day YYYY-MM-DD and hm HH:MM in Central time → ISO
+  const guess = new Date(`${day}T${hm}:00Z`);
+  const local = new Date(guess.toLocaleString('en-US', { timeZone: 'America/Chicago' }));
+  const utc = new Date(guess.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return new Date(guess.getTime() + (utc - local)).toISOString();
+}
+
+// ---------- shell ----------
+function Header(props) {
+  return html`<header class="hd">
+    ${props.back && html`<button class="back" aria-label="Back" onClick=${() => (history.length > 1 ? history.back() : go('/app/leads'))}>‹</button>`}
+    <div class="k">${props.kicker}</div>
+    <h1>${props.title}</h1>
+    <a class="add" aria-label="Quick Add" href=${AT + PAGES.quickAdd} target="_blank" rel="noreferrer">+</a>
+  </header>`;
+}
+function Tabs(props) {
+  const p = props.path;
+  const tab = (href, ic, label, on, badge) => html`<${Link} class=${'tab' + (on ? ' on' : '')} href=${href}><span class="ic" aria-hidden="true">${ic}</span>${label}${badge ? html`<span class="bd">${badge}</span>` : null}</${Link}>`;
+  return html`<nav class="tabs" aria-label="Main">
+    ${tab('/app/', '☀', 'My Day', p === '/app/' || p === '/app', 0)}
+    ${tab('/app/leads', '◉', 'Leads', p.startsWith('/app/leads'), props.badge)}
+    ${tab(AT + PAGES.searching, '⌕', 'Searching', false, 0)}
+    ${tab(AT + PAGES.tours, '⌖', 'Tours', false, 0)}
+    ${tab(AT + PAGES.leased, '⚿', 'Leased', false, 0)}
+  </nav>`;
+}
+function Toast(props) {
+  useEffect(() => { if (!props.text) return; const t = setTimeout(props.clear, 3500); return () => clearTimeout(t); }, [props.text]);
+  return props.text ? html`<div class="toast" role="status">${props.text}</div>` : null;
+}
+
+// ---------- My Day ----------
+function MyDay(props) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api('day').then((x) => { setD(x); props.setBadge(x.reply + x.follow); }).catch((e) => setErr(e.message)); }, []);
+  if (err) return html`<main><div class="err">${err}</div></main>`;
+  if (!d) return html`<main><div class="empty">Loading today…</div></main>`;
+  const flow = [
+    { k: 'reply', l: 'Replies waiting', n: d.reply, w: 'Leads · new, texted back, re-engaged', href: '/app/leads?v=today' },
+    { k: 'follow', l: 'Follow-ups and calls due', n: d.follow, w: 'Leads · waiting on me', href: '/app/leads?v=today' },
+    { k: 'tag', l: 'Marketplace leads to tag', n: d.tag, w: 'Leads page in Airtable', href: AT + 'pagzA8YZRuu2eiEuJ' },
+    { k: 'lists', l: 'Lists to approve', n: d.lists, w: 'Searching', href: AT + PAGES.searching },
+    { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: 'Tours', href: AT + PAGES.tours },
+    { k: 'post', l: 'Post-tour texts', n: d.postTour, w: 'Tours', href: AT + PAGES.tours },
+    { k: 'applied', l: 'Applications out', n: d.applied, w: 'Leased · mark Leased ✓ when approved', href: AT + PAGES.leased },
+    { k: 'texts', l: 'Client texts to send', n: d.clientTexts, w: 'Clients', href: AT + PAGES.clients },
+  ];
+  const biz = [
+    { k: 'review', l: 'Posts to review', n: d.review, w: 'Post Queue', href: AT + PAGES.pq },
+    { k: 'publish', l: 'Posts to publish', n: d.publish, w: 'Post Queue', href: AT + PAGES.pq },
+  ];
+  const left = flow.concat(biz).reduce((s, x) => s + x.n, 0);
+  const days = new Set(d.runs.map((r) => r.date));
+  const prev = (s) => { let t = new Date(s + 'T12:00:00Z').getTime(); do { t -= 86400000; } while ([0, 6].includes(new Date(t).getUTCDay())); return new Date(t).toISOString().slice(0, 10); };
+  let streak = 0; let x = days.has(d.today) ? d.today : prev(d.today);
+  while (days.has(x)) { streak++; x = prev(x); }
+  const group = (title, items, extra) => {
+    const live = items.filter((i) => i.n > 0);
+    const clear = items.filter((i) => i.n === 0);
+    return html`<section class="sec"><h3>${title}</h3>
+      ${live.map((i) => html`<${Link} class="count" href=${i.href}><span class="n">${i.n}</span><span class="l"><b>${i.l}</b><small>${i.w}</small></span><span class="ar">›</span></${Link}>`)}
+      ${extra}
+      ${clear.length ? html`<p class="clear">All clear: ${clear.map((i) => i.l.toLowerCase()).join(', ')}</p>` : null}
+    </section>`;
+  };
+  const date = new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' });
+  return html`<main>
+    <div class="sub"><span>${date} · ${left ? `${left} thing${left === 1 ? '' : 's'} waiting` : 'all done ✓'}</span>${streak ? html`<span class="pill g">${streak}-day streak</span>` : null}</div>
+    ${group('Lead flow', flow)}
+    ${group('Business', biz, html`<a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>errands, posts to check, sign-ups, leasing and photo emails</small></span><span class="ar">›</span></a>`)}
+  </main>`;
+}
+
+// ---------- Leads list ----------
+function Leads(props) {
+  const params = new URLSearchParams(location.search);
+  const [mode, setMode] = useState(params.get('v') === 'all' ? 'all' : 'today');
+  const [stage, setStage] = useState('');
+  const [leads, setLeads] = useState(listCache?.all || null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api('leads').then((x) => { setLeads(x.leads); }).catch((e) => setErr(e.message)); }, []);
+  const active = useMemo(() => (leads || []).filter((r) => !CLOSED.includes(r.stage)), [leads]);
+  const counts = useMemo(() => { const c = {}; active.forEach((r) => { const s = r.stage || 'No stage'; c[s] = (c[s] || 0) + 1; }); return c; }, [active]);
+  const list = useMemo(() => {
+    if (!leads) return [];
+    if (mode === 'all') {
+      return active.filter((r) => (stage ? (r.stage || 'No stage') === stage : r.stage !== 'Nurture'))
+        .sort((a, b) => STAGE_ORDER.indexOf(a.stage || 'No stage') - STAGE_ORDER.indexOf(b.stage || 'No stage') || b.days - a.days || a.name.localeCompare(b.name));
+    }
+    return leads.filter((r) => r.reason).sort((a, b) => priority(a.reason) - priority(b.reason) || a.name.localeCompare(b.name));
+  }, [leads, mode, stage]);
+  useEffect(() => { if (leads) { listCache = { all: leads, ids: list.map((r) => r.id) }; props.setBadge(leads.filter((r) => r.reason).length); } }, [list]);
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    <div class="seg">
+      <button class=${mode === 'today' ? 'on' : ''} onClick=${() => { setMode('today'); history.replaceState(null, '', '/app/leads?v=today'); }}>Waiting on me ${leads ? leads.filter((r) => r.reason).length : ''}</button>
+      <button class=${mode === 'all' ? 'on' : ''} onClick=${() => { setMode('all'); history.replaceState(null, '', '/app/leads?v=all'); }}>All active ${leads ? active.length : ''}</button>
+    </div>
+    ${mode === 'all' && html`<div class="chips">
+      <button class=${'chip' + (!stage ? ' on' : '')} onClick=${() => setStage('')}>All</button>
+      ${STAGE_ORDER.filter((s) => counts[s]).map((s) => html`<button class=${'chip' + (stage === s ? ' on' : '')} onClick=${() => setStage(stage === s ? '' : s)}>${s} ${counts[s]}</button>`)}
+    </div>`}
+    ${!leads && !err ? html`<div class="empty">Loading leads…</div>` : null}
+    ${leads && !list.length ? html`<div class="empty">${mode === 'today' ? 'Nobody is waiting on you. Nice.' : 'No active leads here.'}</div>` : null}
+    ${list.map((r) => html`<${Link} class="row" href=${'/app/leads/' + r.id}>
+      <div style="min-width:0"><div class="nm">${r.name}</div><div class="rs">${mode === 'today' ? r.reason : r.stage || 'No stage'}${r.followUp ? ` · follow up ${r.followUp.slice(5).replace('-', '/')}` : ''}</div></div>
+      <span class=${'d' + (mode === 'all' && r.days >= 3 ? ' stale' : '')}>${r.days}d ›</span>
+    </${Link}>`)}
+    <a class="next" href=${AT + PAGES.searching} target="_blank" rel="noreferrer"><span>Next: Searching</span><span>›</span></a>
+  </main>`;
+}
+
+// ---------- Lead card ----------
+function LeadCard(props) {
+  const id = props.id;
+  const [l, setL] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [panel, setPanel] = useState('');
+  const [msg, setMsg] = useState('');
+  const [note, setNote] = useState('');
+  const [day, setDay] = useState(ctDate(1));
+  const [time, setTime] = useState('10:00');
+  const [lost, setLost] = useState({ r: '', note: '', back: '', where: '', fit: [] });
+  const [showLog, setShowLog] = useState(false);
+  const load = () => api('leads/' + id).then((x) => { setL(x); setErr(''); props.setTitle(x.name); }).catch((e) => setErr(e.message));
+  useEffect(() => { setL(null); setPanel(''); setNote(''); load(); }, [id]);
+  async function act(body, after) {
+    setBusy(true); setErr('');
+    try { const r = await api('leads/' + id + '/act', body); props.toast(r.said ? `${l.name.split(' ')[0]}: ${r.said}` : 'Saved'); setPanel(''); if (after) after(); await load(); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  const ids = listCache?.ids || [];
+  const at = ids.indexOf(id);
+  if (err && !l) return html`<main><div class="err">${err}</div></main>`;
+  if (!l) return html`<main><div class="empty">Loading…</div></main>`;
+  const phone = ten(l.number);
+  const textHref = smsHref(l.number, msg);
+  const review = `Hey ${first(l.name)}, it's Andres. Here's the link to grab a time once you've had a chance to check in on your end. We'll go over and rank your apartment options together: ${SEARCH_REVIEW_LINK}`;
+  const toggle = (p, init) => { setPanel(panel === p ? '' : p); if (init !== undefined) setMsg(init); };
+  const L = LOST.find((x) => x.r === lost.r);
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    <div class="card">
+      <div class="meta">${l.stage || 'No stage'} · ${l.days}d in stage${l.followUp ? ` · follow up ${l.followUp}` : ''}</div>
+      ${l.reason && html`<div class="reason">${l.reason}</div>`}
+      ${l.lastReply && html`<div class="reply">“${l.lastReply}”<div class="meta">${fmtWhen(l.lastReplyAt)}</div></div>`}
+      ${l.searchSummary && html`<div class="summary">${l.searchSummary}</div>`}
+      ${l.spark === 'Matches Ready' && html`<a class="pill g" href=${AT + PAGES.searching} target="_blank" rel="noreferrer">📋 SparkAPT list ready · review on Searching ›</a>`}
+      ${l.tours.length ? html`<div style="margin:6px 0">${l.tours.map((t) => html`<span class="pill br">${t.community}${t.time ? ' · ' + fmtWhen(t.time) : ''}</span>`)}</div>` : null}
+      <div class="btns" style="margin-top:10px">
+        <button class=${'b' + (panel === 'text' ? ' on' : ' p')} disabled=${!phone} onClick=${() => toggle('text', l.textMessage || `Hey ${first(l.name)}, it's Andres.`)}>Text</button>
+        ${phone && html`<a class="b" href=${'tel:+1' + phone}>Call</a>`}
+        <a class="b" href=${AT + PAGES.call} target="_blank" rel="noreferrer">📞 Script</a>
+        <button class=${'b' + (panel === 'review' ? ' on' : '')} disabled=${!phone} onClick=${() => toggle('review', review)}>${l.searchReview ? 'Resend review link' : 'Search review link'}</button>
+      </div>
+      ${(panel === 'text' || panel === 'review') && html`<div style="margin-top:10px">
+        <textarea value=${msg} onInput=${(e) => setMsg(e.target.value)} aria-label="Message"></textarea>
+        <div class="btns" style="margin-top:8px">
+          <a class="b p" href=${textHref} onClick=${() => setTimeout(() => act(panel === 'review' ? { action: 'reviewSent' } : { action: 'texted', preview: msg }), 600)}>Open in Messages</a>
+          <button class="b" onClick=${() => setPanel('')}>Cancel</button>
+        </div>
+        <div class="meta" style="margin-top:6px">Opens your Messages app with the text ready; the app logs it ${panel === 'review' ? 'and sets a follow-up in 3 days' : ''}.</div>
+      </div>`}
+      ${l.searchReview && html`<div class="meta" style="margin-top:6px">Search review call: ${fmtWhen(l.searchReview)}</div>`}
+    </div>
+
+    <section class="sec"><h3>Log</h3><div class="btns">
+      ${['Texted', 'Called', 'No answer'].map((w) => html`<button class="b" disabled=${busy} onClick=${() => act({ action: 'log', what: w })}>${w}</button>`)}
+      <button class=${'b' + (panel === 'call' ? ' on' : '')} onClick=${() => toggle('call')}>Call booked</button>
+    </div>
+    ${panel === 'call' && html`<div style="margin-top:8px"><div class="two"><input type="date" value=${day} onInput=${(e) => setDay(e.target.value)} aria-label="Day" /><input type="time" value=${time} step="900" onInput=${(e) => setTime(e.target.value)} aria-label="Time" /></div>
+      <div class="btns" style="margin-top:8px"><button class="b p" disabled=${busy || !day || !time} onClick=${() => act({ action: 'callBooked', iso: ctLocalToIso(day, time) })}>Book call</button></div></div>`}
+    </section>
+
+    <section class="sec"><h3>Move it forward</h3><div class="btns">
+      <button class="b" disabled=${busy || l.stage === 'Searching'} onClick=${() => act({ action: 'stage', stage: 'Searching' })}>Searching →</button>
+      <button class="b" disabled=${busy || l.stage === 'Nurture'} onClick=${() => act({ action: 'stage', stage: 'Nurture' })}>Nurture</button>
+      <button class=${'b' + (panel === 'lost' ? ' on' : ' x')} onClick=${() => toggle('lost')}>Lost</button>
+    </div>
+    ${panel === 'lost' && html`<div class="card" style="margin-top:8px">
+      <div class="chips" style="flex-wrap:wrap">${LOST.map((x) => html`<button class=${'chip' + (lost.r === x.r ? ' on' : '')} onClick=${() => setLost({ ...lost, r: x.r })}>${x.r}</button>`)}</div>
+      ${L && L.leased && html`<input type="text" placeholder="Where they leased" value=${lost.where} onInput=${(e) => setLost({ ...lost, where: e.target.value })} />`}
+      ${L && L.fit && html`<div class="chips" style="flex-wrap:wrap;margin-top:6px">${FIT.map((f) => html`<button class=${'chip' + (lost.fit.includes(f) ? ' on' : '')} onClick=${() => setLost({ ...lost, fit: lost.fit.includes(f) ? lost.fit.filter((y) => y !== f) : lost.fit.concat(f) })}>${f}</button>`)}</div>`}
+      <textarea style="margin-top:6px;min-height:64px" placeholder=${L && L.note ? 'Note (needed for Other)' : 'Note (optional)'} value=${lost.note} onInput=${(e) => setLost({ ...lost, note: e.target.value })}></textarea>
+      <div class="chips" style="margin-top:6px"><span class="meta" style="align-self:center">Check back:</span>${[['No', ''], ['1 month', ctDate(30)], ['3 months', ctDate(91)], ['6 months', ctDate(182)]].map(([t, v]) => html`<button class=${'chip' + (lost.back === v ? ' on' : '')} onClick=${() => setLost({ ...lost, back: v })}>${t}</button>`)}</div>
+      <div class="btns" style="margin-top:6px"><button class="b x" disabled=${busy || !lost.r || (L && L.note && !lost.note.trim())} onClick=${() => act({ action: 'lost', reason: lost.r, note: lost.note, checkBack: lost.back, where: lost.where, fit: lost.fit }, () => setLost({ r: '', note: '', back: '', where: '', fit: [] }))}>${lost.r ? `Yes, Lost: ${lost.r}` : 'Pick a reason'}</button></div>
+    </div>`}
+    </section>
+
+    <section class="sec"><h3>Follow up</h3><div class="btns">
+      ${FOLLOW.map(([t, n]) => html`<button class="b" disabled=${busy} onClick=${() => act({ action: 'followUp', days: n, label: t.toLowerCase() })}>${t}</button>`)}
+    </div></section>
+
+    <section class="sec"><h3>Note</h3>
+      <textarea placeholder="Adds a line to the Log" value=${note} onInput=${(e) => setNote(e.target.value)}></textarea>
+      <div class="btns" style="margin-top:8px"><button class="b" disabled=${busy || !note.trim()} onClick=${() => act({ action: 'note', text: note }, () => setNote(''))}>Save note</button>
+      <button class="b" onClick=${() => setShowLog(!showLog)}>${showLog ? '▾' : '▸'} Recent log</button></div>
+      ${showLog && html`<div class="log">${l.log || 'Nothing logged yet.'}</div>`}
+    </section>
+
+    <div class="nav2">
+      <button class="b" style="flex:1" disabled=${at <= 0} onClick=${() => go('/app/leads/' + ids[at - 1])}>‹ Prev</button>
+      <button class="b p" style="flex:2" disabled=${busy || l.doneToday} onClick=${() => act({ action: 'done' }, () => { if (at >= 0 && ids[at + 1]) go('/app/leads/' + ids[at + 1]); })}>${l.doneToday ? 'Done today ✓' : 'Done today'}</button>
+      <button class="b" style="flex:1" disabled=${at < 0 || at >= ids.length - 1} onClick=${() => go('/app/leads/' + ids[at + 1])}>Next ›</button>
+    </div>
+  </main>`;
+}
+
+// ---------- sign-in ----------
+function SignIn(props) {
+  const ref = useRef(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let tries = 0;
+    fetch('/api/app/config').then((r) => r.json()).then(({ clientId }) => {
+      if (!clientId) { setErr('Sign-in isn’t set up yet.'); return; }
+      const start = () => {
+        if (!window.google?.accounts?.id) { if (tries++ < 50) return setTimeout(start, 200); setErr('Google sign-in didn’t load. Check your connection.'); return; }
+        window.google.accounts.id.initialize({
+          client_id: clientId, auto_select: true, use_fedcm_for_prompt: true,
+          callback: async (res) => {
+            const r = await fetch('/api/app/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential: res.credential }), credentials: 'same-origin' });
+            const j = await r.json().catch(() => ({}));
+            if (r.ok) props.done(); else setErr(j.error || 'Sign-in failed.');
+          },
+        });
+        window.google.accounts.id.renderButton(ref.current, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with' });
+        window.google.accounts.id.prompt();
+      };
+      start();
+    }).catch(() => setErr('Can’t reach the sign-in service.'));
+  }, []);
+  return html`<div class="signin"><div class="boot-mark">N</div><h1>NashApts</h1><p>Sign in with andres@nashapts.com</p><div ref=${ref}></div>${err && html`<p>${err}</p>`}</div>`;
+}
+
+// ---------- root ----------
+function App() {
+  const [path, setPath] = useState(location.pathname + location.search);
+  const [state, setState] = useState(DEMO ? 'in' : 'checking');
+  const [toast, setToast] = useState('');
+  const [badge, setBadge] = useState(0);
+  const [title, setTitle] = useState('');
+  setPathGlobal = setPath;
+  onSignedOut = () => setState('out');
+  useEffect(() => {
+    const pop = () => setPath(location.pathname + location.search);
+    window.addEventListener('popstate', pop);
+    if (!DEMO) fetch('/api/app/me', { credentials: 'same-origin' }).then((r) => setState(r.ok ? 'in' : 'out')).catch(() => setState('out'));
+    return () => window.removeEventListener('popstate', pop);
+  }, []);
+  if (state === 'checking') return html`<div class="boot"><div class="boot-mark">N</div><div class="boot-text">Loading…</div><div class="boot-bar"><i></i></div></div>`;
+  if (state === 'out') return html`<${SignIn} done=${() => setState('in')} />`;
+  const p = path.split('?')[0];
+  const m = p.match(/^\/app\/leads\/(rec[A-Za-z0-9]{14})\/?$/);
+  let body;
+  let head;
+  if (m) {
+    const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
+    head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
+    body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/leads')) {
+    head = html`<${Header} kicker="Stage 1 of 5" title="Leads" />`;
+    body = html`<${Leads} setBadge=${setBadge} />`;
+  } else {
+    head = html`<${Header} kicker="Nashapts" title="My Day" />`;
+    body = html`<${MyDay} setBadge=${setBadge} />`;
+  }
+  return html`<div class="app">${head}${body}<${Toast} text=${toast} clear=${() => setToast('')} /><${Tabs} path=${p} badge=${badge} /></div>`;
+}
+
+render(html`<${App} />`, document.getElementById('root'));
+
+// ---------- demo data (localhost only, for layout checks) ----------
+function demo(path) {
+  const leads = [
+    { id: 'recAAAAAAAAAAAAA1', name: 'Daniella Barriga', stage: 'Searching', reason: 'Texted back', days: 2, followUp: '', spark: 'Matches Ready' },
+    { id: 'recAAAAAAAAAAAAA2', name: 'Christie Tharpe', stage: 'Reaching Out', reason: 'Follow-up due', days: 5, followUp: '2026-12-04', spark: '' },
+    { id: 'recAAAAAAAAAAAAA3', name: 'Ben Okafor', stage: 'New', reason: 'New today', days: 0, followUp: '', spark: '' },
+    { id: 'recAAAAAAAAAAAAA4', name: 'Elizabeth Esk', stage: 'Touring', reason: '', days: 4, followUp: '', spark: '' },
+  ];
+  if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [] });
+  if (path === 'leads') return Promise.resolve({ leads });
+  const m = path.match(/^leads\/(rec\w+)$/);
+  if (m) { const r = leads.find((x) => x.id === m[1]) || leads[0]; return Promise.resolve({ ...r, number: '6155550100', searchSummary: '2 bd · $1,800 · Germantown · move 1/15', lastReply: 'Saturday works! Can we see Eleven North first?', lastReplyAt: new Date().toISOString(), textMessage: 'Perfect, I’ll set Eleven North for Saturday at 11 and send you the time.', meeting: '', searchReview: '', log: '12/4 9:02 AM · Texted\n12/2 4:10 PM · Called', fit: [], doneToday: false, tours: [{ community: 'Eleven North', time: '', status: 'Draft' }] }); }
+  return Promise.resolve({ ok: true, said: 'Saved (demo)' });
+}
