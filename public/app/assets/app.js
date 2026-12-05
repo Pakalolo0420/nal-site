@@ -110,7 +110,7 @@ function Alerts(props) {
     } catch (e) { props.toast('Couldn’t turn alerts on: ' + e.message); }
     setBusy(false);
   };
-  return html`<div class="card alerts"><div><b>Turn on alerts</b><small>A ping when a lead texts back, plus your tours each morning.</small></div><button class="b p" disabled=${busy} onClick=${on}>${busy ? '…' : 'Turn on'}</button></div>`;
+  return html`<div class="card alerts"><div><b>Turn on alerts</b><small>A ping when a lead texts back, plus your tours at 9 each morning.</small></div><button class="b p" disabled=${busy} onClick=${on}>${busy ? '…' : 'Turn on'}</button></div>`;
 }
 
 // ---------- My Day ----------
@@ -355,7 +355,7 @@ function SignIn(props) {
       start();
     }).catch(() => setErr('Can’t reach the sign-in service.'));
   }, []);
-  return html`<div class="signin"><div class="boot-mark">N</div><h1>NashApts</h1><p>Sign in with andres@nashapts.com</p><div ref=${ref}></div>${err && html`<p>${err}</p>`}</div>`;
+  return html`<div class="signin"><div class="boot-mark">N</div><h1>NashApts</h1><p>Sign in with your NashApts Google account</p><div ref=${ref}></div>${err && html`<p>${err}</p>`}</div>`;
 }
 
 // ---------- root ----------
@@ -398,12 +398,12 @@ render(html`<${App} />`, document.getElementById('root'));
 // ---------- demo data (localhost only, for layout checks) ----------
 function demo(path) {
   const leads = [
-    { id: 'recAAAAAAAAAAAAA1', name: 'Daniella Barriga', stage: 'Searching', reason: 'Texted back', days: 2, followUp: '', spark: 'Matches Ready' },
-    { id: 'recAAAAAAAAAAAAA2', name: 'Christie Tharpe', stage: 'Reaching Out', reason: 'Follow-up due', days: 5, followUp: '2026-12-04', spark: '' },
-    { id: 'recAAAAAAAAAAAAA3', name: 'Ben Okafor', stage: 'New', reason: 'New today', days: 0, followUp: '', spark: '' },
-    { id: 'recAAAAAAAAAAAAA4', name: 'Elizabeth Esk', stage: 'Touring', reason: '', days: 4, followUp: '', spark: '' },
+    { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', stage: 'Searching', reason: 'Texted back', days: 2, followUp: '', spark: 'Matches Ready' },
+    { id: 'recAAAAAAAAAAAAA2', name: 'Sample Lead', stage: 'Reaching Out', reason: 'Follow-up due', days: 5, followUp: '2026-12-04', spark: '' },
+    { id: 'recAAAAAAAAAAAAA3', name: 'Demo Mover', stage: 'New', reason: 'New today', days: 0, followUp: '', spark: '' },
+    { id: 'recAAAAAAAAAAAAA4', name: 'Example Client', stage: 'Touring', reason: '', days: 4, followUp: '', spark: '' },
   ];
-  if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [{ date: ctDate(-1) }], next: { id: 'recAAAAAAAAAAAAA1', name: 'Daniella Barriga', reason: 'Texted back', lastReply: 'Saturday works! Can we see Eleven North first?' }, tourList: [{ community: 'Eleven North', time: '11:00 AM' }] });
+  if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [{ date: ctDate(-1) }], next: { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', reason: 'Texted back', lastReply: 'Saturday works! Can we see Eleven North first?' }, tourList: [{ community: 'Eleven North', time: '11:00 AM' }] });
   if (path === 'leads') return Promise.resolve({ leads });
   const m = path.match(/^leads\/(rec\w+)$/);
   if (m) { const r = leads.find((x) => x.id === m[1]) || leads[0]; return Promise.resolve({ ...r, number: '6155550100', searchSummary: '2 bd · $1,800 · Germantown · move 1/15', lastReply: 'Saturday works! Can we see Eleven North first?', lastReplyAt: new Date().toISOString(), textMessage: 'Perfect, I’ll set Eleven North for Saturday at 11 and send you the time.', meeting: '', searchReview: '', log: '12/4 9:02 AM · Texted\n12/2 4:10 PM · Called', fit: [], doneToday: false, tours: [{ community: 'Eleven North', time: '', status: 'Draft' }] }); }
