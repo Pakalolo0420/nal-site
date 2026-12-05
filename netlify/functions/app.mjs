@@ -934,6 +934,71 @@ async function winners() {
   return json({ posts: posts.map((r) => { const f = r.fields; return { id: r.id, stage: stageOf(f, today), title: f[PO.title] || '', platform: sel(f[PO.platform]), community: names[ids(f[PO.property])[0]] || '', rent: f[PO.rent] ?? '', special: f[PO.special] || '', leads: Number(f[PO.leadCount]) || 0, meta: sel(f[PO.status]), folder: typeof f[PO.photoFolder] === 'string' ? f[PO.photoFolder] : '', description: f[PO.description] || '', photos: (Array.isArray(f[PO.photos]) ? f[PO.photos] : []).map(att) }; }) });
 }
 
+// ---------- Quick Add: apartment deal (ported from the Airtable Quick Add, Dec 5) ----------
+const LIX = { table: 'tblNsiiWWOUKuuvZq', headline: 'fld1aoaZdqTcZuJRp', hood: 'fldLPe90oGTRIuwht', beds: 'fldZ7p9wS4wSijN05', baths: 'fldxfbtpRHQhrhmcd', sqft: 'fldUQPqvtHnAW4G7q', rent: 'fldFsEvHA17utgIGF', term: 'fldGkfMQuOJXWcgnK', special: 'fldDyXlgJNM8THuyK', monthsFree: 'fldycMmupDC7OgdOj', dollarsOff: 'fldWUHpzsI4lkZrEo', fees: 'fldtjaj2A65TBojKM', feesCover: 'fldOGZAF8wfL5GlM7', appFee: 'fldUdzMTDM4bKIA5M', adminFee: 'fldw3UATEl0EdCQb6', deposit: 'fldvbqOXXaLUdtpBq', available: 'fldkHMgu4yIexqCS0', description: 'flda4NGUUkSsq2nnm', highlights: 'flddYftBx2YaJVVJF', photos: 'fldEAH70tFX2LmOGY', propName: 'fldxNfcGxvjOWbOaT', address: 'fldd2AclgTL74pLNd', unit: 'fldNiwsiVeV70Ofy6', privateNotes: 'fldkpWDq4HIBXeWHs', verified: 'flde20Z0cvnTkWNPh', status: 'fldWyf5kZVjB4bEgG', featured: 'fld8FHzK0VHPV5Dv7' };
+const NBX = { table: 'tblgIot3V3EH4wSJ2', name: 'fldLAub1PsUUgquNR', includes: 'fldmME3LsibGe2WK0', props: 'fldLmthVVpOweezif' };
+const PRADDR = 'fldVy2axd8CyUuoa2';
+const DEAL_BEDS = ['Studio', '1 bed', '2 beds', '3 beds'];
+const HIGHLIGHTS = ['Pool', 'Rooftop', 'Gym', 'In-unit W/D', 'Garage parking', 'Free parking', 'Pet friendly', 'Dog park', 'Coworking', 'Balcony', 'Skyline views', 'EV charging', 'Package lockers', 'Gated'];
+const cleanSpecial = (s) => { const t = String(s || '').replace(/up to\s+/gi, '').trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; };
+const postLine = (summary) => { const parts = String(summary || '').split(' - '); return cleanSpecial(parts.length > 1 && parts[0].length < 50 ? parts.slice(1).join(' - ') : summary); };
+const dealBeds = (b) => { if (/studio/i.test(b || '')) return 'Studio'; const m = String(b || '').match(/(\d)/); return !m ? '' : m[1] === '1' ? '1 bed' : `${m[1]} beds`; };
+async function dealHoods() {
+  const rows = await all(NBX.table, [NBX.name, NBX.includes, NBX.props]);
+  return rows.map((h) => ({ id: h.id, name: h.fields[NBX.name] || '', includes: String(h.fields[NBX.includes] || '').split(',').map((x) => x.trim()).filter(Boolean), props: ids(h.fields[NBX.props]) })).filter((h) => h.name).sort((a, b) => a.name.localeCompare(b.name));
+}
+async function dealProps(q) {
+  const t = String(q || '').trim().toLowerCase().replace(/["\\]/g, '').slice(0, 40);
+  if (t.length < 2) return json({ props: [] });
+  const r = await all(PROPS.table, [PRC.name, PRC.contract, PRC.hood], `FIND("${t}",LOWER({Property}&''))`).catch(() => []);
+  r.sort((a, b) => Number(PAYING.includes(sel(b.fields[PRC.contract]))) - Number(PAYING.includes(sel(a.fields[PRC.contract]))) || String(a.fields[PRC.name] || '').localeCompare(String(b.fields[PRC.name] || '')));
+  return json({ props: r.slice(0, 8).map((p) => ({ id: p.id, name: p.fields[PRC.name] || '', hood: txtv(p.fields[PRC.hood]) })) });
+}
+async function dealProp(id) {
+  const f = (await at(`${PROPS.table}/${id}?returnFieldsByFieldId=true`)).fields;
+  const hoods = await dealHoods();
+  const nb = sel(f[PRC.hood]);
+  const area = hoods.find((h) => nb && h.includes.includes(nb)) || hoods.find((h) => h.props.includes(id)) || null;
+  const planIds = ids(f[PRC.plans]); const plans = [];
+  for (let i = 0; i < planIds.length; i += 80) plans.push(...(await all(FPD.table, [FPD.plan, FPD.planName, FPD.beds, FPD.baths, FPD.sqft, FPD.rentFrom, FPD.photos, FPD.active], byIds(planIds.slice(i, i + 80)))));
+  const spIds = ids(f[PRC.specials]); let special = '';
+  if (spIds.length) { const sp = (await all(SPX.table, [SPX.summary, SPX.live], byIds(spIds.slice(0, 80))).catch(() => [])).filter((x) => Number(x.fields[SPX.live]) === 1); if (sp.length) special = postLine(sp[0].fields[SPX.summary]); }
+  return json({
+    id, name: f[PRC.name] || '', special, pets: !!f[PRC.petFriendly], areaId: area ? area.id : '', hoods: hoods.map((h) => ({ id: h.id, name: h.name })),
+    plans: plans.filter((p) => p.fields[FPD.active] !== false).map((p) => { const pf = p.fields; const ph = Array.isArray(pf[FPD.photos]) ? pf[FPD.photos] : [];
+      return { id: p.id, name: pf[FPD.planName] || pf[FPD.plan] || '', bedsLabel: sel(pf[FPD.beds]), beds: dealBeds(sel(pf[FPD.beds])), baths: pf[FPD.baths] ?? '', sqft: pf[FPD.sqft] ?? '', rent: pf[FPD.rentFrom] ? String(Math.round(pf[FPD.rentFrom])) : '', photos: ph.length, thumb: ph[0] ? att(ph[0]).thumb : '' }; })
+      .sort((a, b) => b.photos - a.photos || Number(a.rent || 0) - Number(b.rent || 0)),
+  });
+}
+async function dealCreate(req) {
+  const b = await req.json().catch(() => ({})); const today = ctToday();
+  const head = String(b.headline || '').trim().slice(0, 120);
+  if (!REC.test(String(b.prop || ''))) return json({ error: 'Pick a community first.' }, 400);
+  const prop = (await at(`${PROPS.table}/${b.prop}?returnFieldsByFieldId=true`)).fields; const pname = String(prop[PRC.name] || '');
+  if (!head) return json({ error: 'Add a headline (no property name).' }, 400);
+  if (pname && head.toLowerCase().includes(pname.toLowerCase())) return json({ error: 'Keep the property name out of the headline.' }, 400);
+  if (!REC.test(String(b.hood || ''))) return json({ error: 'Pick the area.' }, 400);
+  if (!DEAL_BEDS.includes(b.beds)) return json({ error: 'Pick bedrooms.' }, 400);
+  const rent = Number(b.rent); if (!(rent > 0)) return json({ error: 'Add the base rent.' }, 400);
+  const status = b.status === 'Draft' ? 'Draft' : 'Live';
+  const num = (x) => (String(x ?? '').trim() !== '' && Number.isFinite(Number(x)) ? Number(x) : null);
+  const txt = (x, n) => String(x || '').trim().slice(0, n);
+  const verified = /^\d{4}-\d{2}-\d{2}$/.test(String(b.verified || '')) ? b.verified : today;
+  const f = { [LIX.headline]: head, [LIX.hood]: [b.hood], [LIX.beds]: b.beds, [LIX.rent]: rent, [LIX.verified]: verified, [LIX.status]: status, [LIX.featured]: !!b.featured, [LIX.available]: txt(b.available, 60) || 'Now', [LIX.propName]: pname };
+  [[LIX.baths, b.baths], [LIX.sqft, b.sqft], [LIX.term, b.term], [LIX.monthsFree, b.months], [LIX.dollarsOff, b.off], [LIX.fees, b.fees], [LIX.appFee, b.app], [LIX.adminFee, b.admin]].forEach(([k, v]) => { const n = num(v); if (n !== null) f[k] = n; });
+  if (txt(b.special, 200)) f[LIX.special] = cleanSpecial(txt(b.special, 200));
+  if (txt(b.feesCover, 300)) f[LIX.feesCover] = txt(b.feesCover, 300);
+  if (txt(b.deposit, 200)) f[LIX.deposit] = txt(b.deposit, 200);
+  if (txt(b.description, 2000)) f[LIX.description] = txt(b.description, 2000);
+  const hi = (Array.isArray(b.highlights) ? b.highlights : []).filter((x) => HIGHLIGHTS.includes(x)); if (hi.length) f[LIX.highlights] = hi;
+  if (typeof prop[PRADDR] === 'string' && prop[PRADDR]) f[LIX.address] = prop[PRADDR];
+  if (txt(b.unit, 40)) f[LIX.unit] = txt(b.unit, 40);
+  if (txt(b.privateNotes, 2000)) f[LIX.privateNotes] = txt(b.privateNotes, 2000);
+  if (b.usePhotos && REC.test(String(b.plan || ''))) { const pl = (await at(`${FPD.table}/${b.plan}?returnFieldsByFieldId=true`)).fields; const ph = (Array.isArray(pl[FPD.photos]) ? pl[FPD.photos] : []).slice(0, 10); if (ph.length) f[LIX.photos] = ph.map(attLite); }
+  await at(LIX.table, { method: 'POST', body: JSON.stringify({ records: [{ fields: f }], typecast: true }) });
+  return json({ ok: true, said: status === 'Live' ? 'Deal is live on /nashville-apartment-deals for 14 days' : 'Deal saved as a draft' });
+}
+
 // ---------- Business to-dos ----------
 const WDX = { table: 'tbltKnlgH35ab7jmP', diff: 'fldfthAR7kswSaH0b', prop: 'fldDCKlQsmNerW4UN', status: 'fldbCepxY7BbGjamX', draftId: 'fldpYh7k7reLMG2xV', to: 'fldChDBdcASLkDHgo', subject: 'fld0yHn1AQdp56E2I', sent: 'fldfQCclOnEyrjmR0', email: 'fldwh6LmGOs0k5PXs', emailSubject: 'fldOieIprbsd08H2F' };
 const PSX = { status: 'fldZnjOmutMi5Zyni', followUp: 'fldr9bbzAn0jgN9Bo', log: 'fldcfvFNGK0lVJQeG', phone: 'fldFoRrCgD1tt9zAD', email: 'fldn16abYExj6v4IG', area: 'fldIpfMc3Hdr5dQ34', manager: 'fldonH1b3cLTkSgDS' };
@@ -1242,6 +1307,9 @@ export default async (req) => {
     if (path === 'clients/all') return await clientList();
     if (path === 'communities') return await communityList();
     if (path === 'posts') return await postQueue();
+    if (path === 'deals/props') return await dealProps(new URL(req.url).searchParams.get('q'));
+    if (path.startsWith('deals/prop/')) { const pid = path.split('/')[2]; if (!REC.test(pid)) return json({ error: 'bad id' }, 400); return await dealProp(pid); }
+    if (path === 'deals' && req.method === 'POST') return await dealCreate(req);
     if (path === 'posts/drawings') return await drawings();
     if (path === 'posts/winners') return await winners();
     if (path === 'posts/new/props') return await newPostProps(new URL(req.url).searchParams.get('q'));
