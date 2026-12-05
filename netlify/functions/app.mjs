@@ -642,6 +642,172 @@ async function communityRecord(id) {
   return json(out);
 }
 
+// ---------- Post Queue (FB Marketplace + Craigslist) ----------
+const PO = { table: 'tblPIFwsSaZuvu7bn', title: 'fldcuSZUB3mJyVYi4', property: 'fld63nuIwtwXxwVQB', status: 'fld5Ut4f76OSTkt3w', platform: 'fldYd2LQqkFYjEVBG', brand: 'fld0DbPSQCKGUokkx', unit: 'fldRfNNZNtX3A8W3n', rentalType: 'fldVUHO9Z8etGTZoK', beds: 'fldHXKkH0HtN9EOxQ', baths: 'fldBz2JLx4nrzV1pC', sqft: 'fldiw1wgjILbmmajy', rent: 'flduhWONdB1hfjIYW', available: 'fldta0c1d4fZpi9Wf', special: 'fldptzBAuM3n6TZ7J', unitFeatures: 'fldJ8o6pukntZlmsA', laundry: 'fldxr8Dcnjw2AjgNq', parking: 'fldzfDVOOnsMhRmO9', ac: 'fldgnYcjIbjgwKpwo', heat: 'fld6rQbgvINCaLcbG', pets: 'fldoA5c5l5mfH6U40', photos: 'fldDIYscqgdN0QOfP', photoFolder: 'fldswJQUFZqRfR32x', datePosted: 'fldS3q0Zh4uLOpH5P', notes: 'fldpqGjcdVobS7Smt', description: 'fld4T7WLa7EXY22GO', renewBy: 'fldKCP8IN5OrAsA1W', draftedOn: 'fld2DBN4QcYu9eyNk', postTo: 'fldDSZR6oVTXoCKlL', floorPlan: 'fldvOuc6ytn8nZl0L', lastRenewed: 'fld2eEdWhPaloT2Yl', retiredOn: 'fldSrp1VCUOzMbf1N', leadCount: 'fldR4M8uWGt8pC3S8', pricedOn: 'fldYh9rGxNUnTqwP3', denyReason: 'fld8lDdEnRnxQcTCP', neighborhood: 'fldBVH26pze7nWgV8' };
+const FPP = { table: 'tblVZwCDe4tuXdR3A', plan: 'fldm9Az8o7QsfJ41k', planName: 'fldqIr1Cf7JAOfr3R', photos: 'fldTFH1ckNvaY7237', folder: 'fldiPXp5jBVObR0ei', layout: 'fld4YCxeTk6k1oSrd', layoutStatus: 'fldavpBatJajVn42N' };
+const PRP = { driveFolder: 'fldtCyX4BgOuqbveT', skip: 'fldpaCYzWU0NyWcsz' };
+const LDP = { fromPost: 'fldzqCj2mVST66NPN', source: 'fldP39bWeIU44nLpE' };
+const FBM = 'Facebook Marketplace'; const CLX = 'Craigslist';
+const ctToday = () => ctDate(0);
+const dayDiff = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 86400000);
+const fmtNum = (n) => { const x = Math.round(Number(n)); return Number.isFinite(x) && x > 0 ? x.toLocaleString('en-US') : ''; };
+const WORDNUM = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', twelve: '12' };
+function specialShort(s0) {
+  const t = String(s0 || '').trim(); if (!t) return '';
+  let m = t.match(/\$\s?([\d,]+)\s*off/i); if (m) return `$${m[1]} Off`;
+  m = t.match(/(up to\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(weeks?|months?)\s+(free|off)/i);
+  if (m) { const n = WORDNUM[m[2].toLowerCase()] || m[2]; const u = m[3].toLowerCase().startsWith('week') ? (n === '1' ? 'Week' : 'Weeks') : n === '1' ? 'Month' : 'Months'; return `${n} ${u} Free`; }
+  m = t.match(/(\d+)\s*%\s*off/i); if (m) return `${m[1]}% Off`;
+  return '';
+}
+const nbShort = (nb) => { const p = String(nb || '').split(',')[0].split('/'); return p[p.length - 1].trim(); };
+const inNb = (nb) => (!nb ? '' : nb === 'Downtown' ? 'Downtown' : 'in ' + nb);
+const bedLabel = (b) => (b === 'Studio' ? 'Studio' : b ? b + 'BR' : '');
+const bedWord = (b) => (b === 'Studio' ? 'Studio' : b ? b + ' Bed' : '');
+function fbmTitle(t) { const nb = nbShort(t.nb); return [[bedLabel(t.beds), inNb(nb)].filter(Boolean).join(' '), specialShort(t.special), fmtNum(t.rent) ? `$${fmtNum(t.rent)}/mo` : ''].filter(Boolean).join(' • '); }
+function clTitle(t, v) {
+  const nb = nbShort(t.nb); const bw = bedWord(t.beds); const baths = Number(t.baths) ? `${Number(t.baths)} Bath` : ''; const rent = fmtNum(t.rent) ? `$${fmtNum(t.rent)}` : '';
+  if (v === 2) return [[nb, bw].filter(Boolean).join(' '), fmtNum(t.sqft) ? `${fmtNum(t.sqft)} sq ft` : '', 'W/D in unit'].filter(Boolean).join(', ');
+  if (v === 3) return `Free apartment locating, ${[bw, inNb(nb)].filter(Boolean).join(' ')}${rent ? ' from ' + rent : ''}`;
+  return [[bw, baths, inNb(nb)].filter(Boolean).join(' '), specialShort(t.special), rent].filter(Boolean).join(', ');
+}
+const clVariantOf = (title) => (/^Free apartment locating/i.test(title) ? 3 : /W\/D in unit$/i.test(title) ? 2 : 1);
+const nextClVariant = (cur, laundry) => { let n = (cur % 3) + 1; if (n === 2 && laundry !== 'In-unit') n = 3; return n; };
+const titleFor = (pf, t, v = 1) => (pf === CLX ? clTitle(t, v) : fbmTitle(t));
+const bitsOf = (f, over = {}) => ({ beds: sel(f[PO.beds]), baths: f[PO.baths], nb: txtv(f[PO.neighborhood]), special: over.special != null ? over.special : f[PO.special] || '', rent: over.rent != null ? over.rent : f[PO.rent], sqft: f[PO.sqft], laundry: sel(f[PO.laundry]) });
+function stageOf(f, today) {
+  const st = sel(f[PO.status]);
+  if (st === 'Retired') return 'retired'; if (st === 'Suggested') return 'suggested';
+  if (st === 'Posted' || st === 'Renew Due') {
+    if (sel(f[PO.platform]) === CLX) { const rb = f[PO.renewBy] ? String(f[PO.renewBy]).slice(0, 10) : ''; if (st === 'Renew Due' || (rb && dayDiff(today, rb) <= 0)) return 'renew'; }
+    else if (st === 'Renew Due') return 'renew';
+    return 'live';
+  }
+  if (st === 'Ready') return f[PO.draftedOn] ? 'drafted' : 'ready';
+  if (st === 'Draft') return 'ready';
+  return 'other';
+}
+const att = (a) => ({ key: a.id || a.url, thumb: a.thumbnails?.large?.url || a.url, full: a.thumbnails?.full?.url || a.url, video: typeof a.type === 'string' && a.type.startsWith('video') });
+function planMedia(pf) { if (!pf) return []; const photos = Array.isArray(pf[FPP.photos]) ? pf[FPP.photos] : []; const lay = sel(pf[FPP.layoutStatus]) === 'Approved' && Array.isArray(pf[FPP.layout]) ? pf[FPP.layout] : []; return lay.length ? [...photos.slice(0, 19), lay[0]] : photos.slice(0, 20); }
+const POST_FIELDS = [PO.title, PO.property, PO.status, PO.platform, PO.unit, PO.beds, PO.baths, PO.sqft, PO.rent, PO.special, PO.laundry, PO.photos, PO.photoFolder, PO.datePosted, PO.description, PO.renewBy, PO.draftedOn, PO.floorPlan, PO.leadCount, PO.pricedOn, PO.neighborhood];
+async function postQueue() {
+  const today = ctToday();
+  const posts = await all(PO.table, POST_FIELDS, "{Status}!='Retired'");
+  const sug = posts.filter((p) => sel(p.fields[PO.status]) === 'Suggested');
+  const planIds = [...new Set(sug.flatMap((p) => ids(p.fields[PO.floorPlan])))];
+  const plans = [];
+  for (let i = 0; i < planIds.length; i += 80) plans.push(...(await all(FPP.table, [FPP.plan, FPP.planName, FPP.photos, FPP.layout, FPP.layoutStatus], byIds(planIds.slice(i, i + 80)))));
+  const planBy = Object.fromEntries(plans.map((p) => [p.id, p.fields]));
+  const propIds = [...new Set(posts.flatMap((p) => ids(p.fields[PO.property])))];
+  const props = [];
+  for (let i = 0; i < propIds.length; i += 80) props.push(...(await all(PROPS.table, [PROPS.name, PRP.driveFolder], byIds(propIds.slice(i, i + 80)))));
+  const propBy = Object.fromEntries(props.map((p) => [p.id, p.fields]));
+  const out = posts.map((r) => {
+    const f = r.fields; const pid = ids(f[PO.property])[0]; const pl = planBy[ids(f[PO.floorPlan])[0]];
+    const stage = stageOf(f, today);
+    const rb = f[PO.renewBy] ? String(f[PO.renewBy]).slice(0, 10) : ''; const posted = f[PO.datePosted] ? String(f[PO.datePosted]).slice(0, 10) : '';
+    let meta = '';
+    if (stage === 'live' || stage === 'renew') { if (sel(f[PO.platform]) === CLX && rb) { const d = dayDiff(today, rb); meta = d > 0 ? `Renew in ${d} day${d === 1 ? '' : 's'}` : d === 0 ? 'Renew today' : `Renewal ${-d} day${d === -1 ? '' : 's'} overdue`; } else if (posted) { const d = dayDiff(posted, today); meta = `Live ${d} day${d === 1 ? '' : 's'}`; } }
+    else if (stage === 'drafted') meta = `Drafted ${String(f[PO.draftedOn]).slice(0, 10)}`;
+    const folder = (typeof f[PO.photoFolder] === 'string' && f[PO.photoFolder]) || (pid && typeof propBy[pid]?.[PRP.driveFolder] === 'string' ? propBy[pid][PRP.driveFolder] : '');
+    return {
+      id: r.id, stage, title: f[PO.title] || '', platform: sel(f[PO.platform]), community: pid ? propBy[pid]?.[PROPS.name] || '' : '', hood: txtv(f[PO.neighborhood]),
+      rent: f[PO.rent] ?? '', special: f[PO.special] || '', unit: f[PO.unit] || '', beds: sel(f[PO.beds]), baths: f[PO.baths] ?? '', sqft: f[PO.sqft] ?? '', pricedOn: f[PO.pricedOn] || '',
+      description: f[PO.description] || '', leads: Number(f[PO.leadCount]) || 0, meta, folder,
+      photos: (Array.isArray(f[PO.photos]) ? f[PO.photos] : []).map(att),
+      plan: stage === 'suggested' && pl ? { name: pl[FPP.planName] || pl[FPP.plan] || '', media: planMedia(pl).map(att), layoutStatus: sel(pl[FPP.layoutStatus]) } : null,
+    };
+  });
+  return json({ posts: out.filter((p) => p.stage !== 'suggested' || (p.plan && p.plan.media.length)), hiddenNoMedia: out.filter((p) => p.stage === 'suggested' && !(p.plan && p.plan.media.length)).length, airtable: 'https://airtable.com/apptje1j6eTAYuPos/pag998hHpSM4yE4jw' });
+}
+async function acceptFields(f, skip) {
+  const today = ctToday();
+  const plId = ids(f[PO.floorPlan])[0];
+  const pl = plId ? (await at(`${FPP.table}/${plId}?returnFieldsByFieldId=true`)).fields : null;
+  const ph = planMedia(pl).filter((a) => !skip.includes(a.id || a.url));
+  const out = { [PO.status]: 'Ready', [PO.available]: today };
+  if (ph.length) out[PO.photos] = ph.slice(0, 20).map((a) => ({ url: a.url, filename: a.filename }));
+  let folder = pl && typeof pl[FPP.folder] === 'string' ? pl[FPP.folder] : '';
+  if (!folder) { const pid = ids(f[PO.property])[0]; if (pid) { const pr = await at(`${PROPS.table}/${pid}?returnFieldsByFieldId=true`); folder = typeof pr.fields[PRP.driveFolder] === 'string' ? pr.fields[PRP.driveFolder] : ''; } }
+  if (folder) out[PO.photoFolder] = folder;
+  return out;
+}
+function denyFields(f, reason, note) {
+  const out = { [PO.status]: 'Retired', [PO.retiredOn]: ctToday() };
+  if (reason) out[PO.denyReason] = reason;
+  if (String(note || '').trim()) out[PO.notes] = [f[PO.notes] || '', `Denied ${ctToday()}: ${String(note).trim().slice(0, 500)}`].filter(Boolean).join('\n');
+  return out;
+}
+const DENY = ['Wrong price', 'Unit gone', "Don't post this community", 'Other'];
+async function skipCommunity(f) { const pid = ids(f[PO.property])[0]; if (pid) await at(`${PROPS.table}/${pid}`, { method: 'PATCH', body: JSON.stringify({ fields: { [PRP.skip]: true } }) }); }
+async function postAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const cur = await at(`${PO.table}/${id}?returnFieldsByFieldId=true`);
+  const f = cur.fields; const today = ctToday(); const pf = sel(f[PO.platform]);
+  const patch = (fields) => at(`${PO.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  switch (b.action) {
+    case 'edit': {
+      const k = b.k; const v = String(b.v ?? '').trim(); const out = {};
+      if (k === 'rent') { const n = Number(v.replace(/[^0-9.]/g, '')); out[PO.rent] = n > 0 ? n : null; out[PO.pricedOn] = today; }
+      else if (k === 'special') out[PO.special] = v.slice(0, 300);
+      else if (k === 'unit') out[PO.unit] = v.slice(0, 40);
+      else if (k === 'title') out[PO.title] = v.slice(0, 200);
+      else return json({ error: 'bad field' }, 400);
+      if ((k === 'rent' || k === 'special') && !b.keepTitle) { const t = titleFor(pf, bitsOf(f, k === 'rent' ? { rent: out[PO.rent] } : { special: v }), pf === CLX ? clVariantOf(f[PO.title] || '') : 1); if (t) out[PO.title] = t; }
+      await patch(out); return json({ ok: true, said: 'Saved', title: out[PO.title] || f[PO.title] || '' });
+    }
+    case 'accept': await patch(await acceptFields(f, Array.isArray(b.skip) ? b.skip : [])); return json({ ok: true, said: 'Accepted — moved to Ready' });
+    case 'deny': {
+      const reason = DENY.includes(b.reason) ? b.reason : '';
+      await patch(denyFields(f, reason, b.note)); if (reason === "Don't post this community") await skipCommunity(f);
+      return json({ ok: true, said: 'Denied' });
+    }
+    case 'live': { const out = { [PO.status]: 'Posted' }; if (!f[PO.datePosted]) out[PO.datePosted] = today; await patch(out); return json({ ok: true, said: b.still ? 'Still live' : 'Marked live' }); }
+    case 'renewed': { const out = { [PO.lastRenewed]: today, [PO.status]: 'Posted' }; if (pf === CLX) { const t = clTitle(bitsOf(f), nextClVariant(clVariantOf(f[PO.title] || ''), sel(f[PO.laundry]))); if (t) out[PO.title] = t; } await patch(out); return json({ ok: true, said: 'Renewed — next renewal in 7 days' }); }
+    case 'retire': await patch({ [PO.status]: 'Retired', [PO.retiredOn]: today }); return json({ ok: true, said: 'Retired' });
+    case 'clone': {
+      const full = (await at(`${PO.table}/${id}?returnFieldsByFieldId=true`)).fields; const copy = {};
+      [PO.title, PO.unit, PO.baths, PO.sqft, PO.rent, PO.special, PO.unitFeatures, PO.photoFolder].forEach((k) => { if (full[k] != null && full[k] !== '') copy[k] = full[k]; });
+      [PO.brand, PO.rentalType, PO.beds, PO.laundry, PO.parking, PO.ac, PO.heat, PO.platform].forEach((k) => { const n = sel(full[k]); if (n) copy[k] = n; });
+      if (Array.isArray(full[PO.pets]) && full[PO.pets].length) copy[PO.pets] = full[PO.pets].map((x) => sel(x) || x);
+      if (pf) copy[PO.postTo] = [pf];
+      if (ids(full[PO.property]).length) copy[PO.property] = ids(full[PO.property]);
+      if (ids(full[PO.floorPlan]).length) copy[PO.floorPlan] = ids(full[PO.floorPlan]);
+      if (Array.isArray(full[PO.photos]) && full[PO.photos].length) copy[PO.photos] = full[PO.photos].map((a) => ({ url: a.url, filename: a.filename }));
+      copy[PO.status] = 'Ready'; copy[PO.available] = today;
+      copy[PO.notes] = `Cloned ${today} from "${full[PO.title] || ''}" (${Number(full[PO.leadCount]) || 0} leads)`;
+      await at(PO.table, { method: 'POST', body: JSON.stringify({ records: [{ fields: copy }], typecast: true }) });
+      return json({ ok: true, said: 'Cloned into Ready' });
+    }
+    case 'tagLead': {
+      const lid = String(b.leadId || ''); if (!REC.test(lid)) return json({ error: 'pick a lead' }, 400);
+      const l = await at(`${T.leads}/${lid}?returnFieldsByFieldId=true`); const curIds = ids(l.fields[LDP.fromPost]);
+      if (!curIds.includes(id)) curIds.push(id);
+      await at(`${T.leads}/${lid}`, { method: 'PATCH', body: JSON.stringify({ fields: { [LDP.fromPost]: curIds } }) });
+      return json({ ok: true, said: 'Lead tagged to post' });
+    }
+    default: return json({ error: 'bad action' }, 400);
+  }
+}
+async function postBulk(req) {
+  const b = await req.json().catch(() => ({}));
+  const list = (Array.isArray(b.ids) ? b.ids : []).filter((x) => REC.test(x)).slice(0, 60);
+  const mode = b.mode; const reason = DENY.includes(b.reason) ? b.reason : '';
+  if (!list.length || !['accept', 'deny'].includes(mode)) return json({ error: 'nothing to do' }, 400);
+  const recs = await all(PO.table, [PO.floorPlan, PO.property, PO.notes, PO.status], byIds(list));
+  const upd = [];
+  for (const r of recs) { if (sel(r.fields[PO.status]) !== 'Suggested') continue; upd.push({ id: r.id, fields: mode === 'accept' ? await acceptFields(r.fields, []) : denyFields(r.fields, reason, '') }); }
+  for (let i = 0; i < upd.length; i += 10) await at(PO.table, { method: 'PATCH', body: JSON.stringify({ records: upd.slice(i, i + 10), typecast: true }) });
+  if (mode === 'deny' && reason === "Don't post this community") for (const r of recs) await skipCommunity(r.fields);
+  return json({ ok: true, said: `${mode === 'accept' ? 'Accepted' : 'Denied'} ${upd.length} post${upd.length === 1 ? '' : 's'}` });
+}
+async function postLeads(q) {
+  const t = String(q || '').trim().toLowerCase().replace(/["\\]/g, '').slice(0, 40);
+  const formula = t ? `FIND("${t}",LOWER({Name}&''))` : `AND(OR({Source}='${FBM}',{Source}='${CLX}'),IS_AFTER(CREATED_TIME(),DATEADD(NOW(),-45,'days')),{From Post}='')`;
+  const rows = await all(T.leads, [L.name], formula).catch(() => []);
+  return json({ leads: rows.slice(0, 12).map((r) => ({ id: r.id, name: r.fields[L.name] || '' })) });
+}
+
 // ---------- push alerts ----------
 async function subscribe(req) {
   const b = await req.json().catch(() => ({}));
@@ -677,6 +843,11 @@ export default async (req) => {
     if (path === 'clients') return await clientsPage();
     if (path === 'clients/all') return await clientList();
     if (path === 'communities') return await communityList();
+    if (path === 'posts') return await postQueue();
+    if (path === 'posts/bulk' && req.method === 'POST') return await postBulk(req);
+    if (path === 'posts/leads') return await postLeads(new URL(req.url).searchParams.get('q'));
+    const po = path.match(/^posts\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (po && req.method === 'POST') return await postAct(req, po[1]);
     const pr = path.match(/^communities\/(rec[A-Za-z0-9]{14})(\/act)?$/);
     if (pr && !pr[2] && req.method === 'GET') return await communityRecord(pr[1]);
     if (pr && pr[2] && req.method === 'POST') { const b = await req.json().catch(() => ({})); return await recordSet(PROPS.table, PF, pr[1], b); }
