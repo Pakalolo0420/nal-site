@@ -83,20 +83,50 @@ function Toast(props) {
 }
 
 // ---------- My Day ----------
+const WX = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Fog', 51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers', 95: 'Storms', 96: 'Storms', 99: 'Storms' };
+function useWeather() {
+  const [w, setW] = useState('');
+  useEffect(() => {
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=36.16&longitude=-86.78&current=temperature_2m,weather_code&temperature_unit=fahrenheit&timezone=America%2FChicago')
+      .then((r) => r.json()).then((j) => { const c = j.current; if (c) setW(`${Math.round(c.temperature_2m)}°, ${WX[c.weather_code] || 'Fair'}`); }).catch(() => {});
+  }, []);
+  return w;
+}
+const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'them';
+function remind(n) {
+  const f = firstName(n.name); const r = n.reason || '';
+  if (/Texted back|Re-engaged/.test(r)) return `Text ${f} back`;
+  if (/Call today/.test(r)) return `Call ${f}`;
+  if (/New today/.test(r)) return `Text ${f} (new lead)`;
+  if (/Needs a tour time/.test(r)) return `Set ${f}'s tour time`;
+  if (/Log tour reaction/.test(r)) return `Log ${f}'s tour`;
+  if (/Tour today/.test(r)) return `Tour with ${f} today`;
+  if (/Lost check back/.test(r)) return `Check back with ${f}`;
+  if (/SparkAPT/.test(r)) return `Review ${f}'s list`;
+  return `Follow up with ${f}`;
+}
+const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 function MyDay(props) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
+  const wx = useWeather();
   useEffect(() => { api('day').then((x) => { setD(x); props.setBadge(x.reply + x.follow); }).catch((e) => setErr(e.message)); }, []);
-  if (err) return html`<main><div class="err">${err}</div></main>`;
-  if (!d) return html`<main><div class="empty">Loading today…</div></main>`;
+  const hr = Number(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false })) % 24;
+  const hello = hr < 12 ? 'Good morning, Andres' : hr < 17 ? 'Good afternoon, Andres' : 'Good evening, Andres';
+  const date = new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' });
+  const head = html`<header class="hd home"><div class="k">${hello}</div><h1>My Day</h1><div class="ln">${date}${wx ? ` · ${wx}` : ''}</div>
+    <a class="add" aria-label="Quick Add" href=${AT + PAGES.quickAdd} target="_blank" rel="noreferrer">+</a></header>`;
+  if (err) return html`${head}<main><div class="err">${err}</div></main>`;
+  if (!d) return html`${head}<main><div class="empty">Loading today…</div></main>`;
+  const tours = (d.tourList || []).map((t) => `${t.community}${t.time ? ' ' + t.time : ''}`).join(' · ');
   const flow = [
-    { k: 'reply', l: 'Replies waiting', n: d.reply, w: 'Leads · new, texted back, re-engaged', href: '/app/leads?v=today' },
-    { k: 'follow', l: 'Follow-ups and calls due', n: d.follow, w: 'Leads · waiting on me', href: '/app/leads?v=today' },
+    { k: 'reply', l: 'Replies waiting', n: d.reply, w: 'New, texted back, re-engaged', href: '/app/leads?v=today' },
+    { k: 'follow', l: 'Follow-ups and calls due', n: d.follow, w: 'Leads waiting on me', href: '/app/leads?v=today' },
     { k: 'tag', l: 'Marketplace leads to tag', n: d.tag, w: 'Leads page in Airtable', href: AT + 'pagzA8YZRuu2eiEuJ' },
     { k: 'lists', l: 'Lists to approve', n: d.lists, w: 'Searching', href: AT + PAGES.searching },
-    { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: 'Tours', href: AT + PAGES.tours },
+    { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: tours || 'Tours', href: AT + PAGES.tours },
     { k: 'post', l: 'Post-tour texts', n: d.postTour, w: 'Tours', href: AT + PAGES.tours },
-    { k: 'applied', l: 'Applications out', n: d.applied, w: 'Leased · mark Leased ✓ when approved', href: AT + PAGES.leased },
+    { k: 'applied', l: 'Applications out', n: d.applied, w: 'Mark Leased ✓ when approved', href: AT + PAGES.leased },
     { k: 'texts', l: 'Client texts to send', n: d.clientTexts, w: 'Clients', href: AT + PAGES.clients },
   ];
   const biz = [
@@ -104,6 +134,11 @@ function MyDay(props) {
     { k: 'publish', l: 'Posts to publish', n: d.publish, w: 'Post Queue', href: AT + PAGES.pq },
   ];
   const left = flow.concat(biz).reduce((s, x) => s + x.n, 0);
+  // progress: compare against the first count seen today (kept on this phone only)
+  let start = left;
+  try { const k = 'nal-start-' + d.today; const v = localStorage.getItem(k); if (v === null || Number(v) < left) localStorage.setItem(k, String(left)); else start = Number(v); } catch (e) {}
+  const doneN = Math.max(0, start - left);
+  const pct = start ? Math.round((doneN / start) * 100) : 100;
   const days = new Set(d.runs.map((r) => r.date));
   const prev = (s) => { let t = new Date(s + 'T12:00:00Z').getTime(); do { t -= 86400000; } while ([0, 6].includes(new Date(t).getUTCDay())); return new Date(t).toISOString().slice(0, 10); };
   let streak = 0; let x = days.has(d.today) ? d.today : prev(d.today);
@@ -117,11 +152,13 @@ function MyDay(props) {
       ${clear.length ? html`<p class="clear">All clear: ${clear.map((i) => i.l.toLowerCase()).join(', ')}</p>` : null}
     </section>`;
   };
-  const date = new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' });
-  return html`<main>
-    <div class="sub"><span>${date} · ${left ? `${left} thing${left === 1 ? '' : 's'} waiting` : 'all done ✓'}</span>${streak ? html`<span class="pill g">${streak}-day streak</span>` : null}</div>
+  const n = d.next;
+  return html`${head}<main>
+    <div class="ring"><div class="rg" style=${`background:conic-gradient(var(--brass) ${pct * 3.6}deg, rgba(245,240,232,.1) 0)`}><i>${doneN}/${start}</i></div>
+      <div class="t">${left ? `${left} thing${left === 1 ? '' : 's'} left` : 'All done ✓'}<small>${streak ? `${streak}-day streak` : 'Start a streak today'}</small></div></div>
     ${group('Lead flow', flow)}
-    ${group('Business', biz, html`<a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>errands, posts to check, sign-ups, leasing and photo emails</small></span><span class="ar">›</span></a>`)}
+    ${group('Business', biz, html`<a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></a>`)}
+    ${n ? html`<${Link} class="nextup" href=${'/app/leads/' + n.id}><span class="av">${initials(n.name)}</span><span class="w"><span class="k">NEXT UP</span><b>${remind(n)}</b><small>${n.lastReply && /Texted back|Re-engaged/.test(n.reason) ? `"${n.lastReply}"` : n.reason}</small></span><span class="ar">›</span></${Link}>` : null}
   </main>`;
 }
 
@@ -318,7 +355,7 @@ function App() {
     head = html`<${Header} kicker="Stage 1 of 5" title="Leads" />`;
     body = html`<${Leads} setBadge=${setBadge} />`;
   } else {
-    head = html`<${Header} kicker="Nashapts" title="My Day" />`;
+    head = null;
     body = html`<${MyDay} setBadge=${setBadge} />`;
   }
   return html`<div class="app">${head}${body}<${Toast} text=${toast} clear=${() => setToast('')} /><${Tabs} path=${p} badge=${badge} /></div>`;
@@ -334,7 +371,7 @@ function demo(path) {
     { id: 'recAAAAAAAAAAAAA3', name: 'Ben Okafor', stage: 'New', reason: 'New today', days: 0, followUp: '', spark: '' },
     { id: 'recAAAAAAAAAAAAA4', name: 'Elizabeth Esk', stage: 'Touring', reason: '', days: 4, followUp: '', spark: '' },
   ];
-  if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [] });
+  if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [{ date: ctDate(-1) }], next: { id: 'recAAAAAAAAAAAAA1', name: 'Daniella Barriga', reason: 'Texted back', lastReply: 'Saturday works! Can we see Eleven North first?' }, tourList: [{ community: 'Eleven North', time: '11:00 AM' }] });
   if (path === 'leads') return Promise.resolve({ leads });
   const m = path.match(/^leads\/(rec\w+)$/);
   if (m) { const r = leads.find((x) => x.id === m[1]) || leads[0]; return Promise.resolve({ ...r, number: '6155550100', searchSummary: '2 bd · $1,800 · Germantown · move 1/15', lastReply: 'Saturday works! Can we see Eleven North first?', lastReplyAt: new Date().toISOString(), textMessage: 'Perfect, I’ll set Eleven North for Saturday at 11 and send you the time.', meeting: '', searchReview: '', log: '12/4 9:02 AM · Texted\n12/2 4:10 PM · Called', fit: [], doneToday: false, tours: [{ community: 'Eleven North', time: '', status: 'Draft' }] }); }
