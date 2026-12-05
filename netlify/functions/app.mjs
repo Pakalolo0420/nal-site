@@ -22,8 +22,8 @@ const L = {
   fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS',
 };
 const TO = { lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', isToday: 'fld5nM274GJo2Z8k3' };
-// Search Matches. Commission is deliberately not read: it never leaves Airtable/SparkAPT.
-const M = { lead: 'fld2PdN7hzYqUtkDr', community: 'fldafi1CFErrbbe8y', unit: 'fldhAvZ9NDPkFusDT', status: 'fldTvEsHsqGhStYMJ', draftTour: 'fld3yiWhKPho708ZY', tours: 'fldv3hUONoz4Iv68j', rent: 'fldWCP1DDmBke2pz4', include: 'fld9hagl3t98tKrqC', sqft: 'fldClWKVjHKDjhf0I', avail: 'fldjoNbDG5eRmHChy', plan: 'fldIz3X4P4ucspF45', notes: 'fldbXBE2X7XOXM3KK', area: 'fldXBi8clvFst7NlY', link: 'fldBpcbbT0I3HUQTE' };
+// Search Matches. Commission is shown to Andres only (signed-in app); Netlify is inside the client-data boundary (Andres, Dec 4).
+const M = { lead: 'fld2PdN7hzYqUtkDr', community: 'fldafi1CFErrbbe8y', unit: 'fldhAvZ9NDPkFusDT', status: 'fldTvEsHsqGhStYMJ', draftTour: 'fld3yiWhKPho708ZY', tours: 'fldv3hUONoz4Iv68j', rent: 'fldWCP1DDmBke2pz4', include: 'fld9hagl3t98tKrqC', sqft: 'fldClWKVjHKDjhf0I', avail: 'fldjoNbDG5eRmHChy', plan: 'fldIz3X4P4ucspF45', notes: 'fldbXBE2X7XOXM3KK', area: 'fldXBi8clvFst7NlY', link: 'fldBpcbbT0I3HUQTE', commission: 'fldLiyjStD6HtsOag' };
 const X = { kind: 'fldGFhdJp0acj7i3D', status: 'fld9LGOIdTbDIXCpA' };
 const PQ = { status: 'fld5Ut4f76OSTkt3w', drafted: 'fld2DBN4QcYu9eyNk' };
 const MR = { date: 'fldyvJqNBAHcxF3qA', doneAt: 'fld42jilFfVHQwFmU' };
@@ -250,7 +250,7 @@ async function act(req, id) {
 async function searching() {
   const [leads, matches, tours] = await Promise.all([
     all(T.leads, [L.name, L.number, L.searchSummary, L.sparkStatus, L.followUp, L.stage], "OR({Stage}='Searching',{SparkAPT Status}='Matches Ready')"),
-    all(T.matches, [M.lead, M.community, M.unit, M.status, M.draftTour, M.tours, M.rent, M.include, M.sqft, M.avail, M.plan, M.notes, M.area, M.link], "AND(OR({Status}='Found',{Status}='Skipped',{Status}='Loved',{Status}='Liked'),OR({Found On}='',IS_AFTER({Found On},DATEADD(TODAY(),-150,'days'))))"),
+    all(T.matches, [M.lead, M.community, M.unit, M.status, M.draftTour, M.tours, M.rent, M.include, M.sqft, M.avail, M.plan, M.notes, M.area, M.link, M.commission], "AND(OR({Status}='Found',{Status}='Skipped',{Status}='Loved',{Status}='Liked'),OR({Found On}='',IS_AFTER({Found On},DATEADD(TODAY(),-150,'days'))))"),
     all(T.tours, [TO.lead, TO.community, TO.status], "{Status}!='Cancelled'"),
   ]);
   const ids = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : x.id)) : []);
@@ -266,7 +266,7 @@ async function searching() {
     });
     const units = lm.filter((m) => ['Found', 'Skipped'].includes(sel(m.fields[M.status]))).map((m) => {
       const f = m.fields;
-      return { id: m.id, community: f[M.community] || '', unit: f[M.unit] || '', rent: Number(f[M.rent]) || 0, sqft: Number(f[M.sqft]) || 0, plan: f[M.plan] || '', avail: f[M.avail] || '', area: f[M.area] || '', skipped: sel(f[M.status]) === 'Skipped', include: !!f[M.include], link: f[M.link] || '', notes: String(f[M.notes] || '').slice(0, 600) };
+      return { id: m.id, community: f[M.community] || '', unit: f[M.unit] || '', rent: Number(f[M.rent]) || 0, sqft: Number(f[M.sqft]) || 0, plan: f[M.plan] || '', avail: f[M.avail] || '', area: f[M.area] || '', skipped: sel(f[M.status]) === 'Skipped', include: !!f[M.include], link: f[M.link] || '', commission: String(f[M.commission] || ''), notes: String(f[M.notes] || '').slice(0, 600) };
     });
     const f = r.fields;
     return { id: r.id, name: f[L.name] || 'Unnamed', number: f[L.number] || '', summary: f[L.searchSummary] || '', spark: sel(f[L.sparkStatus]), ready: ready(r), followUp: f[L.followUp] || '', units, tourable: [...tourable.values()], tours: lt.map((t) => t.fields[TO.community] || '').filter(Boolean) };
