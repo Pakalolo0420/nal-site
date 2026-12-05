@@ -261,7 +261,7 @@ function Searching(props) {
     const unit = (u) => html`<div class=${'unit' + (u.include ? ' on' : '')} key=${u.id}>
       <div class="u1"><div class="w"><b>${u.community}</b> ${u.unit ? html`<span class="meta">#${u.unit}</span>` : null}
         <div class="meta">${[u.rent ? `$${u.rent.toLocaleString()}/mo` : '', u.sqft ? `${u.sqft} sq ft` : '', u.plan, u.avail ? `Avail ${shortDay(u.avail)}` : ''].filter(Boolean).join(' · ')}</div>
-        <div class="meta">${u.area}${u.skipped ? html` <span class="pill br">Search skipped it</span>` : null}</div></div>
+        <div class="meta">${u.area}${u.skipped ? html` <span class="pill br">Search skipped it</span>` : null}${u.commission ? html` <span class="pill">💲 ${u.commission}</span>` : null}</div></div>
         <button class=${'b' + (u.include ? ' on' : '')} aria-pressed=${u.include} onClick=${() => flip(l, u)}>${u.include ? '♥ On list' : '+ Add'}</button></div>
       ${(u.notes || u.link) && html`<div class="u2">${u.notes ? html`<button class="lnk" onClick=${() => setNotes(notes.includes(u.id) ? notes.filter((x) => x !== u.id) : notes.concat(u.id))}>${notes.includes(u.id) ? '▾ Notes' : '▸ Notes'}</button>` : null}${u.link ? html`<a class="lnk" href=${u.link} target="_blank" rel="noreferrer">SparkAPT ↗</a>` : null}</div>`}
       ${notes.includes(u.id) && html`<div class="meta" style="white-space:pre-wrap;margin-top:4px">${u.notes}</div>`}
@@ -478,7 +478,7 @@ function demo(path) {
   if (path === 'leads') return Promise.resolve({ leads });
   if (path === 'searching') return Promise.resolve({ leads: [
     { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', summary: '2 bd · $1,800 · Germantown · move 1/15', spark: 'Matches Ready', ready: true, followUp: '2026-12-07', tours: ['Eleven North'], tourable: [{ id: 'recM0000000000009', community: 'The Sample Lofts', status: 'Loved' }], units: [
-      { id: 'recM0000000000001', community: 'Eleven North', unit: '412', rent: 1795, sqft: 1040, plan: 'B2', avail: '2027-01-10', area: 'Germantown', skipped: false, include: true, link: 'https://app.sparkapt.com', notes: '6 weeks free on 13 months' },
+      { id: 'recM0000000000001', community: 'Eleven North', unit: '412', rent: 1795, sqft: 1040, plan: 'B2', avail: '2027-01-10', area: 'Germantown', skipped: false, include: true, link: 'https://app.sparkapt.com', commission: '50%', notes: '6 weeks free on 13 months' },
       { id: 'recM0000000000002', community: 'Demo Flats', unit: '208', rent: 1720, sqft: 980, plan: 'B1', avail: '2027-01-02', area: 'Salemtown', skipped: false, include: true, link: '', notes: '' },
       { id: 'recM0000000000003', community: 'Example Yards', unit: '1103', rent: 1910, sqft: 1102, plan: 'B4', avail: '2027-01-20', area: 'North Gulch', skipped: true, include: false, link: '', notes: '' } ] },
     { id: 'recAAAAAAAAAAAAA2', name: 'Sample Lead', number: '6155550101', summary: '1 bd · $1,500 · The Nations', spark: 'Queued', ready: false, followUp: '', tours: [], tourable: [], units: [] } ] });
