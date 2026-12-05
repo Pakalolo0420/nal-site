@@ -246,6 +246,12 @@ async function act(req, id) {
       text = `Applied: ${what}`;
       break;
     }
+    case 'fromPost': {
+      const pid = String(b.postId || ''); if (!REC.test(pid)) return json({ error: 'pick a post' }, 400);
+      const curIds = ids(f0[L.fromPost]); if (!curIds.includes(pid)) curIds.push(pid);
+      fields[L.fromPost] = curIds; text = 'Tagged to a Marketplace post';
+      break;
+    }
     case 'sendList': {
       const n = Math.max(1, Math.min(200, Math.round(Number(b.n) || 0)));
       fields[L.sendList] = true; text = `Send list approved (${n} unit${n === 1 ? '' : 's'}) · sending now`;
@@ -986,6 +992,100 @@ async function qaTour(req) {
   return json({ ok: true, said: `Tour added — the request gets drafted in Gmail` });
 }
 
+// ---------- Leads extras: tag Marketplace leads, blocked website messages ----------
+const BLK = { table: 'tblFJOjvYfAldfYTS', name: 'fldzQSWdPpOvx5a82', email: 'fldzgmeQkMlJ4A3Nm', phone: 'fld7Nni6ayd4QsdAo', msg: 'fldud1L1bs1nAHs7S', why: 'fldtMz54Ez6zNMd9E', got: 'fldg10BDJJ72YReHE', rev: 'fld5ZE1CRv9flFF9I' };
+async function leadExtras() {
+  const [untagged, posts, blocked] = await Promise.all([
+    all(T.leads, [L.name, L.created], `AND({Source}='Facebook Marketplace',IS_AFTER(CREATED_TIME(),DATEADD(NOW(),-7,'days')),{From Post}='')`),
+    all(PO.table, [PO.title, PO.status, PO.platform, PO.property], `AND({Platform}='Facebook Marketplace',OR({Status}='Posted',{Status}='Renew Due',{Status}='Ready'))`),
+    all(BLK.table, [BLK.name, BLK.email, BLK.phone, BLK.msg, BLK.why, BLK.got], `{Reviewed}=''`),
+  ]);
+  return json({
+    untagged: untagged.sort((a, b) => String(b.fields[L.created] || '').localeCompare(String(a.fields[L.created] || ''))).map((r) => ({ id: r.id, name: r.fields[L.name] || '', created: String(r.fields[L.created] || '').slice(0, 10) })),
+    posts: posts.map((p) => ({ id: p.id, title: p.fields[PO.title] || '', status: sel(p.fields[PO.status]) })),
+    blocked: blocked.sort((a, b) => String(b.fields[BLK.got] || '').localeCompare(String(a.fields[BLK.got] || ''))).map((b) => ({ id: b.id, name: b.fields[BLK.name] || '', email: b.fields[BLK.email] || '', phone: b.fields[BLK.phone] || '', msg: b.fields[BLK.msg] || '', why: b.fields[BLK.why] || '', got: when(b.fields[BLK.got]) })),
+  });
+}
+async function blockedAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const r = await at(`${BLK.table}/${id}?returnFieldsByFieldId=true`); const f = r.fields; const name = f[BLK.name] || 'Website lead';
+  if (b.do === 'real') {
+    const why = f[BLK.why] || '';
+    const nf = { [L.name]: name, 'fldP39bWeIU44nLpE': 'Website', 'fldMjd7zhZgT4GGyS': `Website form (was blocked${why ? ': ' + why : ''})`, [L.stage]: 'New' };
+    if (f[BLK.phone]) nf[L.number] = f[BLK.phone]; if (f[BLK.email]) nf['fldCzvgWkQEQf1atN'] = f[BLK.email]; if (f[BLK.msg]) nf['fldKH9EeLUv770Uf7'] = f[BLK.msg];
+    const cr = await at(T.leads, { method: 'POST', body: JSON.stringify({ records: [{ fields: nf }], typecast: true }) });
+    await at(`${BLK.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [BLK.rev]: 'Real lead' }, typecast: true }) });
+    return json({ ok: true, said: `${name} added to Leads`, id: cr.records[0].id });
+  }
+  if (b.do === 'not') { await at(`${BLK.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [BLK.rev]: 'Not a lead' }, typecast: true }) }); return json({ ok: true, said: `Not a lead: ${name}` }); }
+  return json({ error: 'bad action' }, 400);
+}
+
+// ---------- Call script (intro call) ----------
+const CL2 = { name: 'fld8u0JKJLcMhderA', phone: 'fldtRo2SjPbIibgGk', email: 'fldCzvgWkQEQf1atN', source: 'fldP39bWeIU44nLpE', sourceDetail: 'fldMjd7zhZgT4GGyS', meeting: 'fld4YXz1PJHGYbZ0M', meetingNotes: 'fldjpnAcMEgFso6dg', log: 'fldBR7XEnlJwRKED2', stage: 'fldKXV3q24rzwO6x3', lastCall: 'fldx3rnWFjQvKBdSr', outcome: 'fld4LvsX0EmJbYQbc', outcomeAt: 'fldXoMGVi3UXTwnkj', searchReview: 'fld6ydEpUrn113Nad', nextFollow: 'fld5gQLuiJ9wiPNzY', musts: 'flduPyih9IgU7dYb2', breakers: 'fld0GFcEyZN4XeSmo' };
+// Fields the script can write, with their kind (same list as the Airtable Call page).
+const CALL_F = { fldpScpv9R8EnJUBb: 'select', fldZjSk4qwVajeUyB: 'select', fldpI0P4GxnR52Kqx: 'num', fldMiQI05pPW2v6xG: 'date', fldqBLNGxd65QMwjY: 'date', fldFwY81PiYQdkzrt: 'multi', fldQ05dVcBSOlJJk3: 'text', fldwKulbEvA0BouBo: 'date', fldA7LIWVbnVQ4iCs: 'text', fldJW6PKqAORLEcJ9: 'text', fldXLO2mHle5ZlOe4: 'num', fldSDDZcGzDGm3oNK: 'text', fldn9xF4h0zT59m5t: 'num', fldDk71brxVRAkJdE: 'text', fldLdn9Onhs4Tl9gO: 'text', fldVryM1YPGw1iNQa: 'text', fldWL4cfIq48hLH0y: 'select', fldtBfdJOg62uk6fw: 'long', fldlYa0jbv4Tyiidi: 'text', fldHmCr91Ds6kaWBL: 'text', fldN5JnoNmR7klOcZ: 'select', fldi1C8acDm8Cab26: 'text', fld0GFcEyZN4XeSmo: 'long', flduPyih9IgU7dYb2: 'long', fldvf6bVWeecyj5yY: 'long', fldIzkgVofTapgyla: 'select', fldhivvd4rSTXA72t: 'select' };
+const MOVE_TO_SEARCHING = ['', 'New', 'Reaching Out', 'Call Scheduled', 'Re-engaged', 'Nurture'];
+async function callLeads(q) {
+  const t = String(q || '').trim().toLowerCase().replace(/["\\]/g, '').slice(0, 40); const dg = t.replace(/\D/g, '');
+  const formula = t ? `OR(FIND("${t}",LOWER({Name}&'')),${dg.length >= 3 ? `FIND("${dg}",{Phone Digits}&'')` : 'FALSE()'})` : `AND(OR({Stage}='Call Scheduled',{Stage}='New',{Stage}='Reaching Out',{Stage}='Re-engaged'),{Meeting}!='')`;
+  const rows = await all(T.leads, [CL2.name, CL2.stage, CL2.meeting], formula).catch(() => []);
+  const today = ctDate(0); const ms = (r) => (r.fields[CL2.meeting] ? Date.parse(r.fields[CL2.meeting]) : 0);
+  const isToday = (r) => (r.fields[CL2.meeting] ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(r.fields[CL2.meeting])) === today : false);
+  const list = t ? rows.slice(0, 12) : rows.sort((a, b) => Number(isToday(b)) - Number(isToday(a)) || Math.abs(ms(a) - Date.now()) - Math.abs(ms(b) - Date.now())).slice(0, 10);
+  return json({ leads: list.map((r) => ({ id: r.id, name: r.fields[CL2.name] || '', stage: sel(r.fields[CL2.stage]), meeting: when(r.fields[CL2.meeting]) })) });
+}
+async function callLead(id) {
+  const r = await at(`${T.leads}/${id}?returnFieldsByFieldId=true`); const f = r.fields;
+  const values = {};
+  Object.entries(CALL_F).forEach(([fid, kind]) => { const v = f[fid]; values[fid] = v == null ? '' : kind === 'select' ? sel(v) : kind === 'multi' ? (Array.isArray(v) ? v.map(sel) : []) : kind === 'date' ? String(v).slice(0, 10) : String(v); });
+  return json({ id, name: f[CL2.name] || '', phone: f[CL2.phone] || '', email: f[CL2.email] || '', source: sel(f[CL2.source]), detail: f[CL2.sourceDetail] || '', stage: sel(f[CL2.stage]), meeting: when(f[CL2.meeting]), searchReview: when(f[CL2.searchReview]), values });
+}
+async function callAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  if (b.action === 'field') {
+    const kind = CALL_F[b.f]; if (!kind) return json({ error: 'field not allowed' }, 400);
+    let v = b.v; const t = typeof v === 'string' ? v.trim() : v;
+    if (kind === 'multi') v = Array.isArray(v) ? v.map(String).slice(0, 30) : [];
+    else if (kind === 'num') v = t === '' || t == null || !Number.isFinite(Number(t)) ? null : Number(t);
+    else if (kind === 'date') v = /^\d{4}-\d{2}-\d{2}$/.test(String(t || '')) ? t : null;
+    else v = t ? String(t).slice(0, 5000) : null;
+    await at(`${T.leads}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [b.f]: v }, typecast: true }) });
+    return json({ ok: true });
+  }
+  const cur = await at(`${T.leads}/${id}?returnFieldsByFieldId=true`); const f = cur.fields; const name = f[CL2.name] || '';
+  const sendText = async (message, kind) => { const ten = String(f[CL2.phone] || '').replace(/\D/g, '').slice(-10); if (ten.length !== 10) return false; try { const r = await fetch(await setting('text_hook'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: '+1' + ten, message, name, kind }) }); return r.ok; } catch { return false; } };
+  const log = String(f[CL2.log] || '');
+  if (b.action === 'textLink') {
+    const ok = await sendText(String(b.message || '').trim().slice(0, 1200), 'Call Mode search review link');
+    if (!ok) return json({ error: "The text didn't go out. Copy it and text them yourself." }, 502);
+    await at(`${T.leads}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [CL2.log]: `${stamp()} · Texted search review link (on the call)` + (log ? `\n${log}` : '') } }) });
+    return json({ ok: true, said: 'Search review link sent from your phone' });
+  }
+  if (b.action === 'finish') {
+    const stage = sel(f[CL2.stage]); const now = new Date().toISOString();
+    const fields = { [CL2.lastCall]: now, [CL2.outcomeAt]: now }; let line = ''; let note = '';
+    if (b.outcome === 'booked') {
+      fields[CL2.outcome] = 'Qualified'; if (MOVE_TO_SEARCHING.includes(stage)) fields[CL2.stage] = 'Searching';
+      if (!Number.isNaN(Date.parse(String(b.srIso || '')))) { fields[CL2.searchReview] = new Date(b.srIso).toISOString(); fields[CL2.nextFollow] = null; }
+      line = `Intro call done · search review call booked${b.srIso ? ' for ' + when(b.srIso) : ' (calendar booking will fill the time)'}`;
+    } else if (b.outcome === 'checkin') {
+      fields[CL2.outcome] = 'Follow up'; if (MOVE_TO_SEARCHING.includes(stage)) fields[CL2.stage] = 'Searching';
+      fields[CL2.nextFollow] = ctDate(3); line = 'Intro call done · they need to check in, follow up ' + ctDate(3).slice(5).replace('-', '/');
+      if (String(b.srText || '').trim()) { const ok = await sendText(String(b.srText).trim().slice(0, 1200), 'Call Mode search review link'); if (ok) line += ' · texted search review link'; else note = " The text didn't go out, so text them the link yourself."; }
+    } else if (b.outcome === 'nofit') { fields[CL2.outcome] = 'Not a fit'; line = 'Intro call done · not a fit (close them out in Leads)'; }
+    else return json({ error: 'Pick how the call ended.' }, 400);
+    const missing = (Array.isArray(b.missing) ? b.missing : []).map(String).slice(0, 12);
+    if (missing.length) line += ` · didn't get: ${missing.join('; ')}`;
+    fields[CL2.log] = `${stamp()} · ${line}` + (log ? `\n${log}` : '');
+    const notes = String(b.notes || '').trim().slice(0, 10000);
+    if (notes) { const cn = f[CL2.meetingNotes] || ''; fields[CL2.meetingNotes] = `**Intro call ${stamp()}**\n${notes}` + (cn ? `\n\n${cn}` : ''); }
+    await at(`${T.leads}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+    return json({ ok: true, said: `${name}: call saved.${note}` });
+  }
+  return json({ error: 'bad action' }, 400);
+}
+
 // ---------- push alerts ----------
 async function subscribe(req) {
   const b = await req.json().catch(() => ({}));
@@ -1023,6 +1123,13 @@ export default async (req) => {
     if (path === 'communities') return await communityList();
     if (path === 'posts') return await postQueue();
     if (path === 'todos') return await todos();
+    if (path === 'leads/extras') return await leadExtras();
+    if (path === 'call/leads') return await callLeads(new URL(req.url).searchParams.get('q'));
+    const ca = path.match(/^call\/(rec[A-Za-z0-9]{14})(\/act)?$/);
+    if (ca && !ca[2] && req.method === 'GET') return await callLead(ca[1]);
+    if (ca && ca[2] && req.method === 'POST') return await callAct(req, ca[1]);
+    const bk = path.match(/^blocked\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (bk && req.method === 'POST') return await blockedAct(req, bk[1]);
     if (path === 'quickadd/lead' && req.method === 'POST') return await qaLead(req);
     if (path === 'quickadd/tour' && req.method === 'POST') return await qaTour(req);
     if (path === 'quickadd/leads') return await qaLeads(new URL(req.url).searchParams.get('q'));
