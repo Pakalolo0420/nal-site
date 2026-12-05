@@ -808,6 +808,106 @@ async function postLeads(q) {
   return json({ leads: rows.slice(0, 12).map((r) => ({ id: r.id, name: r.fields[L.name] || '' })) });
 }
 
+// ---------- Business to-dos ----------
+const WDX = { table: 'tbltKnlgH35ab7jmP', diff: 'fldfthAR7kswSaH0b', prop: 'fldDCKlQsmNerW4UN', status: 'fldbCepxY7BbGjamX', draftId: 'fldpYh7k7reLMG2xV', to: 'fldChDBdcASLkDHgo', subject: 'fld0yHn1AQdp56E2I', sent: 'fldfQCclOnEyrjmR0', email: 'fldwh6LmGOs0k5PXs', emailSubject: 'fldOieIprbsd08H2F' };
+const PSX = { status: 'fldZnjOmutMi5Zyni', followUp: 'fldr9bbzAn0jgN9Bo', log: 'fldcfvFNGK0lVJQeG', phone: 'fldFoRrCgD1tt9zAD', email: 'fldn16abYExj6v4IG', area: 'fldIpfMc3Hdr5dQ34', manager: 'fldonH1b3cLTkSgDS' };
+const PVX = { status: 'fld3jt0C2ebfKoOez', asked: 'fld7CXQYrlmHExSwT', draftId: 'fldQ6evK26ucVNxqP', subject: 'fld6UxEdLDYwahCDB', email: 'fldwVPIiZfqvC5By2', plans: 'fldvgPMe6tyB54qhB', sent: 'fldMjpCHtJEFPrMgD', log: 'fldg6H7meYj7Y1YrV' };
+const FRX = { table: 'tblenMWXpCiiJC9fo', name: 'fldI4gcqB04gUqSM1', status: 'fldQ9NHoQqYRUm8Yl', start: 'fldjP0VaYjlV1YsWH', type: 'fldxotNUKVYP4Zf8P' };
+const PPX = { table: 'tblEO4CowMIBEDCcg', useFor: 'fldIW8uiylgalnRoB', status: 'fldS5WdqtTP7yEVzb', spot: 'fldcv0XL2JdADYp58', ok: 'fldykhOas24qCONIF' };
+const FLAG = 'fldoNQSvRtL3LY7Qm';
+async function todos() {
+  const today = ctToday();
+  const [errands, picks, flags, signups, visits, diffs] = await Promise.all([
+    all(FRX.table, [FRX.name, FRX.status, FRX.start, FRX.type], `AND({Status}='Scheduled',{Scheduled Start}!='',IS_BEFORE({Scheduled Start},TODAY()))`),
+    all(PPX.table, [PPX.useFor, PPX.status, PPX.spot, PPX.ok], `AND({Status}='Suggested',{Website Spot}!='',{Website Spot}!='Not for the website',NOT({Website OK}),FIND('Website',ARRAYJOIN({Use For})))`).catch(() => []),
+    all(PO.table, [PO.title, PO.status, PO.property, FLAG, PO.datePosted, 'fldKpt58WnsaTE420'], `AND({Live Check Flag}!='',{Status}!='Retired')`),
+    all(PROPS.table, [PROPS.name, PSX.status, PSX.followUp, PSX.log, PSX.phone, PSX.email, PSX.area, PSX.manager], `AND({Sign-up Follow-up}!='',NOT(IS_AFTER({Sign-up Follow-up},TODAY())),{Sign-up Status}!='Signed',{Sign-up Status}!='Not interested')`),
+    all(PROPS.table, [PROPS.name, PSX.email, PVX.status, PVX.asked, PVX.draftId, PVX.subject, PVX.email, PVX.plans], `AND(OR({Photo Visit Status}='Drafted',{Photo Visit Status}='Needs email'),{Photo Visit Draft ID}!='')`),
+    all(WDX.table, [WDX.diff, WDX.prop, WDX.status, WDX.draftId, WDX.to, WDX.subject, WDX.sent, WDX.email, WDX.emailSubject], `AND({Status}='Open',{Gmail Draft ID}!='',{Leasing Sent}='')`),
+  ]);
+  const flagProps = [...new Set(flags.flatMap((p) => ids(p.fields[PO.property])).concat(diffs.flatMap((d) => ids(d.fields[WDX.prop]))))];
+  const pn = {};
+  for (let i = 0; i < flagProps.length; i += 80) (await all(PROPS.table, [PROPS.name], byIds(flagProps.slice(i, i + 80)))).forEach((p) => { pn[p.id] = p.fields[PROPS.name] || ''; });
+  const groups = new Map();
+  diffs.forEach((d) => { const k = d.fields[WDX.draftId]; groups.set(k, (groups.get(k) || []).concat(d)); });
+  const leasing = [...groups.values()].map((rows) => { const f = rows[0].fields; return { id: rows[0].id, ids: rows.map((r) => r.id), community: pn[ids(f[WDX.prop])[0]] || txtv(f[WDX.subject]), to: txtv(f[WDX.to]), subject: f[WDX.emailSubject] || txtv(f[WDX.subject]), body: f[WDX.email] || '', qs: rows.map((r) => { const t = String(r.fields[WDX.diff] || ''); return t.split(' · ').slice(1).join(' · ') || t; }).filter(Boolean) }; })
+    .sort((a, b) => Number(!a.to) - Number(!b.to) || a.subject.localeCompare(b.subject));
+  return json({
+    web: picks.length, shoots: 'https://airtable.com/apptje1j6eTAYuPos/pagwzKG6TOjRhFxDy',
+    errands: errands.sort((a, b) => String(a.fields[FRX.start]).localeCompare(String(b.fields[FRX.start]))).map((f) => ({ id: f.id, name: f.fields[FRX.name] || '', type: sel(f.fields[FRX.type]), when: when(f.fields[FRX.start]) })),
+    flags: flags.map((p) => ({ id: p.id, title: p.fields[PO.title] || '', community: pn[ids(p.fields[PO.property])[0]] || '', status: sel(p.fields[PO.status]), flag: p.fields[FLAG] || '', url: p.fields['fldKpt58WnsaTE420'] || '' })),
+    signups: signups.sort((a, b) => String(a.fields[PSX.followUp]).localeCompare(String(b.fields[PSX.followUp]))).map((p) => ({ id: p.id, name: p.fields[PROPS.name] || '', status: sel(p.fields[PSX.status]), due: p.fields[PSX.followUp] || '', last: String(p.fields[PSX.log] || '').split('\n')[0], phone: p.fields[PSX.phone] || '', email: p.fields[PSX.email] || '', area: sel(p.fields[PSX.area]), manager: p.fields[PSX.manager] || '' })),
+    visits: visits.map((p) => ({ id: p.id, name: p.fields[PROPS.name] || '', to: p.fields[PSX.email] || '', subject: p.fields[PVX.subject] || '', body: p.fields[PVX.email] || '', plans: p.fields[PVX.plans] || '', asked: p.fields[PVX.asked] || '' })),
+    leasing,
+  });
+}
+async function gmailSend(draftId, to, subject, body) {
+  const r = await fetch(await setting('leasing_hook'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: await setting('leasing_token'), draftId, to, subject, html: esc(body) }) });
+  const t = await r.text(); try { return !!JSON.parse(t).ok; } catch { return false; }
+}
+const SIGNUP = { emailSent: ['Locator email sent', { s: 'Email sent', d: 3 }], called: ['Called', { d: 3 }], talking: ['Talking with them', { s: 'Talking', d: 7 }], agreement: ['Agreement sent', { s: 'Agreement sent', d: 5 }], week: ['Follow-up in 1 week', { d: 7 }], signed: ['Signed up', { s: 'Signed', d: null }], no: ['Not interested', { s: 'Not interested', d: null }] };
+async function todoAct(req) {
+  const b = await req.json().catch(() => ({})); const today = ctToday();
+  const id = String(b.id || ''); if (!REC.test(id)) return json({ error: 'bad record' }, 400);
+  const pPatch = (fields) => at(`${PROPS.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  switch (b.kind) {
+    case 'errand': {
+      const done = b.done === true;
+      const r = await at(`${FRX.table}/${id}?returnFieldsByFieldId=true`);
+      await at(`${FRX.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [FRX.status]: done ? 'Done' : 'Open' }, typecast: true }) });
+      return json({ ok: true, said: `${done ? 'Done' : 'Back to Open'}: ${r.fields[FRX.name] || ''}` });
+    }
+    case 'flag': {
+      const r = await at(`${PO.table}/${id}?returnFieldsByFieldId=true`); const t = r.fields[PO.title] || '';
+      const fields = { [FLAG]: '' }; let said = '';
+      if (b.do === 'retire') { fields[PO.status] = 'Retired'; fields[PO.retiredOn] = today; said = `Retired: ${t}`; }
+      else if (b.do === 'live') { fields[PO.status] = 'Posted'; fields[PO.datePosted] = today; said = `Marked live: ${t}`; }
+      else said = b.do === 'still' ? `Still live: ${t}` : `Not this one: ${t}`;
+      await at(`${PO.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+      return json({ ok: true, said });
+    }
+    case 'signup': {
+      const a = SIGNUP[b.do]; if (!a) return json({ error: 'bad action' }, 400);
+      const r = await at(`${PROPS.table}/${id}?returnFieldsByFieldId=true`); const cur = String(r.fields[PSX.log] || '');
+      const fields = { [PSX.log]: `${stamp()} · ${a[0]}` + (cur ? `\n${cur}` : '') };
+      if (a[1].s) fields[PSX.status] = a[1].s;
+      fields[PSX.followUp] = a[1].d == null ? null : ctDate(a[1].d);
+      await pPatch(fields); return json({ ok: true, said: `${r.fields[PROPS.name] || ''}: ${a[0]}` });
+    }
+    case 'visit': {
+      const r = await at(`${PROPS.table}/${id}?returnFieldsByFieldId=true`); const f = r.fields; const name = f[PROPS.name] || '';
+      const logLine = (t) => `${today} · ${t}` + (f[PVX.log] ? `\n${f[PVX.log]}` : '');
+      if (b.do === 'skip') { await pPatch({ [PVX.status]: 'Not now', [PVX.log]: logLine('Photo visit request skipped') }); return json({ ok: true, said: `${name}: skipped` }); }
+      if (b.do === 'marked') { await pPatch({ [PVX.status]: 'Sent', [PVX.sent]: today, [PVX.log]: logLine('Photo visit request marked sent') }); return json({ ok: true, said: `${name}: marked sent` }); }
+      if (b.do === 'send') {
+        const to = String(b.to || '').trim(); const subject = String(b.subject || '').trim(); const body = String(b.body || '').trim();
+        if (!to.includes('@')) return json({ error: "Add the community's email first." }, 400); if (!body) return json({ error: 'The email is empty.' }, 400);
+        const ok = await gmailSend(f[PVX.draftId], to, subject, body).catch(() => false);
+        if (!ok) return json({ error: 'Not sent. Check nashapartments Sent before trying again.' }, 502);
+        const fields = { [PVX.status]: 'Sent', [PVX.sent]: today, [PVX.log]: logLine(`Photo visit request sent to ${to}`) };
+        if (!f[PSX.email]) fields[PSX.email] = to; if (body !== String(f[PVX.email] || '').trim()) fields[PVX.email] = body; if (subject !== String(f[PVX.subject] || '').trim()) fields[PVX.subject] = subject;
+        await pPatch(fields); return json({ ok: true, said: `Photo visit request sent to ${name}` });
+      }
+      return json({ error: 'bad action' }, 400);
+    }
+    case 'leasing': {
+      const list = (Array.isArray(b.ids) ? b.ids : [id]).filter((x) => REC.test(x)).slice(0, 30);
+      const first0 = await at(`${WDX.table}/${list[0]}?returnFieldsByFieldId=true`); const f = first0.fields;
+      if (b.do === 'send') {
+        const to = String(b.to || '').trim(); const subject = String(b.subject || '').trim(); const body = String(b.body || '').trim();
+        if (!to.includes('@')) return json({ error: "Add the community's email first." }, 400); if (!body) return json({ error: 'The email is empty.' }, 400);
+        const ok = await gmailSend(f[WDX.draftId], to, subject, body).catch(() => false);
+        if (!ok) return json({ error: 'Not sent. Check nashapartments Sent before trying again.' }, 502);
+        const pid = ids(f[WDX.prop])[0];
+        if (pid && !txtv(f[WDX.to])) await at(`${PROPS.table}/${pid}`, { method: 'PATCH', body: JSON.stringify({ fields: { [PSX.email]: to } }) }).catch(() => {});
+      } else if (b.do !== 'marked') return json({ error: 'bad action' }, 400);
+      for (let i = 0; i < list.length; i += 10) await at(WDX.table, { method: 'PATCH', body: JSON.stringify({ records: list.slice(i, i + 10).map((x) => ({ id: x, fields: { [WDX.sent]: today } })) }) });
+      return json({ ok: true, said: b.do === 'send' ? 'Leasing email sent' : 'Marked sent' });
+    }
+    default: return json({ error: 'bad kind' }, 400);
+  }
+}
+
 // ---------- push alerts ----------
 async function subscribe(req) {
   const b = await req.json().catch(() => ({}));
@@ -844,6 +944,8 @@ export default async (req) => {
     if (path === 'clients/all') return await clientList();
     if (path === 'communities') return await communityList();
     if (path === 'posts') return await postQueue();
+    if (path === 'todos') return await todos();
+    if (path === 'todos/act' && req.method === 'POST') return await todoAct(req);
     if (path === 'posts/bulk' && req.method === 'POST') return await postBulk(req);
     if (path === 'posts/leads') return await postLeads(new URL(req.url).searchParams.get('q'));
     const po = path.match(/^posts\/(rec[A-Za-z0-9]{14})\/act$/);
