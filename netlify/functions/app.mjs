@@ -481,6 +481,7 @@ async function leasedPage() {
 async function clientAct(req, id) {
   const b = await req.json().catch(() => ({}));
   if (b.action === 'renew' || b.action === 'done') return await clientsMore(req, id, b);
+  if (b.action === 'set') return await clientSet(id, b);
   const cur = await at(`${CLI.table}/${id}?returnFieldsByFieldId=true`);
   const who = cur.fields[CLI.name] || 'Client';
   const fields = {};
@@ -563,6 +564,51 @@ async function mediaAct(req, id) {
   return json({ ok: true, said: `Filed to ${p.fields[PROPS.name] || 'community'}` });
 }
 
+// ---------- Client records (all clients) ----------
+const CF = [
+  { title: 'Contact', f: [['fldf5e6ANtfW8FScS', 'Phone', 'phone'], ['fldoNlkEOuI45vMZl', 'Email', 'email'], ['fldLmJR9E7wuC17zs', 'Birthday', 'date'], ['fldB5sPUgxVS85iWr', 'Pet names', 'text'], ['fldFb1XPx5RRMpyGg', 'Letter names', 'text'], ['fldBhZfEImYiURnVc', 'Source', 'select', ['Craigslist', 'Facebook Marketplace', 'Gofer', 'Instagram', 'On-site Referral', 'Past Client Referral', 'Real Estate Agent Referral', 'Reddit', 'Referral', 'Renewal', 'Rent Linx', 'Tik Tok', 'Website', 'Zumper', 'Facebook Group', 'Networking', 'BNA']]] },
+  { title: 'Lease', f: [['fldzuG3kjazFFqApw', 'Community', 'prop'], ['fldg3vNvc4FVcHnav', 'Unit #', 'text'], ['fldljIlG0C58xK2dd', 'Unit type', 'text'], ['fldgxo2OO02o7dDqc', 'Sq ft', 'number'], ['fldwUXwNpTlarhHhQ', 'Lease rate', 'currency'], ['fldgUU6VECR6DawA1', 'Term (months)', 'number'], ['fldkgB4ZsUvhnDY38', 'Lease signed', 'date'], ['fld8ShckmJ7FtOPFI', 'Move-in', 'date'], ['fldNaEPTesknTe61F', 'Lease end', 'ro'], ['fldAkxbrM70Eu5eam', 'Notice deadline', 'ro'], ['fldFyO7wCAABhnLHM', 'Move-out', 'date'], ['fldcyHdjK2I5K6Awp', 'Renewing?', 'select', ['Renewing', 'Search Again', 'Leaving Nashville', 'Realtor']], ['fldJK5AH7tOmnO41R', 'Leasing agent', 'text'], ['fldffpeJZHVnyh76q', 'Entered in Ambivo', 'checkbox']] },
+  { title: 'Money', f: [['fldLT76zYnTm8L39E', 'Invoice status', 'select', ['Pending', 'Invoiced', 'Paid', 'Deposited', 'Not Paying']], ['fldc5oIhhXU7q8n9x', 'Invoiced', 'currency'], ['fldNJqPrbiynVFlZd', 'Commission', 'currency'], ['fldcBJmNCL59EFcES', 'Invoice sent', 'date'], ['fldwjtx4GYqRhPyS0', 'Invoice paid', 'date'], ['fldk1xKHv2yU31ICd', 'Days to pay', 'ro'], ['fldBHE1JhiI6DVhBT', 'Expected split', 'ro'], ['fldvHFUgwaCeN7lHp', 'My share', 'ro']] },
+  { title: 'Staying in touch', f: [['fldOK2yRLLri2lNed', 'Lifecycle stage', 'ro'], ['fldPux7eqWDRCXggT', 'Next touchpoint', 'ro'], ['fldcgYOQBv5QKFsl2', 'Touchpoint date', 'ro'], ['fldHdumhVQ3Ygpk9e', 'Last contact', 'date'], ['fldU9PymNhq1WeiQR', '30-day check-in', 'checkbox'], ['fldg7wh9SatOQ298m', '⅓ check-in', 'checkbox'], ['fld2zC3umzeKfbeAi', 'Midway check-in', 'checkbox'], ['fldGg20cuseJ29llP', '¾ check-in', 'checkbox'], ['fld8opBNv4wRDCYho', 'Renewal call', 'checkbox'], ['fld2DPl4jTknYyxEE', 'Review status', 'ro'], ['fldqqAtXIK8xlmEEv', 'Welcome card', 'select', ['Waiting for Approval', 'Approved', 'In Basket', 'Sent To Client', 'Sent To Office', 'Skipped']]] },
+  { title: 'Notes', f: [['fldSHjb0bWG7biGI9', 'Notes', 'long']] },
+];
+const CF_ALL = CF.flatMap((s) => s.f);
+async function clientList() {
+  const rows = await all(CLI.table, [CLI.name, CLI.lComm, CLI.moveIn, CLI.stage, CLI.created], '');
+  return json({ clients: rows.map((c) => ({ id: c.id, name: c.fields[CLI.name] || '', community: txtv(c.fields[CLI.lComm]), moveIn: String(c.fields[CLI.moveIn] || ''), stage: txtv(c.fields[CLI.stage]), created: c.fields[CLI.created] || '' })).filter((c) => c.name).sort((a, b) => String(b.created).localeCompare(String(a.created))) });
+}
+async function clientRecord(id) {
+  const q = new URLSearchParams({ returnFieldsByFieldId: 'true' });
+  const r = await at(`${CLI.table}/${id}?${q}`);
+  const f = r.fields;
+  const pids = ids(f['fldzuG3kjazFFqApw']);
+  const props = pids.length ? await all(PROPS.table, [PROPS.name], byIds(pids.slice(0, 5))) : [];
+  const val = (fid, type) => {
+    const v = f[fid];
+    if (type === 'prop') return props.map((p) => p.fields[PROPS.name]).join(', ');
+    if (type === 'select') return sel(v);
+    if (type === 'checkbox') return !!v;
+    if (type === 'long') return typeof v === 'string' ? v : '';
+    if (type === 'ro') return txtv(v);
+    return v ?? '';
+  };
+  return json({ id, name: f[CLI.name] || 'Client', sections: CF.map((s) => ({ title: s.title, fields: s.f.map(([fid, label, type, choices]) => ({ id: fid, label, type, choices: choices || null, value: val(fid, type) })) })) });
+}
+async function clientSet(id, b) {
+  const spec = CF_ALL.find((x) => x[0] === b.field);
+  if (!spec || ['ro', 'prop'].includes(spec[2])) return json({ error: 'That field can’t be edited here.' }, 400);
+  const [fid, label, type, choices] = spec;
+  let v = b.value;
+  if (type === 'checkbox') v = !!v;
+  else if (type === 'number' || type === 'currency') v = v === '' || v == null ? null : Number(String(v).replace(/[^0-9.\-]/g, ''));
+  else if (type === 'date') v = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null;
+  else if (type === 'select') { v = String(v || ''); if (v && !choices.includes(v)) return json({ error: 'bad choice' }, 400); v = v || null; }
+  else v = String(v ?? '').slice(0, type === 'long' ? 20000 : 500);
+  if (typeof v === 'number' && Number.isNaN(v)) return json({ error: 'Not a number' }, 400);
+  await at(`${CLI.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [fid]: v }, typecast: true }) });
+  return json({ ok: true, said: `${label} saved` });
+}
+
 // ---------- push alerts ----------
 async function subscribe(req) {
   const b = await req.json().catch(() => ({}));
@@ -596,6 +642,9 @@ export default async (req) => {
     if (path === 'tours') return await toursPage();
     if (path === 'leased') return await leasedPage();
     if (path === 'clients') return await clientsPage();
+    if (path === 'clients/all') return await clientList();
+    const cr = path.match(/^clients\/(rec[A-Za-z0-9]{14})$/);
+    if (cr && req.method === 'GET') return await clientRecord(cr[1]);
     if (path === 'props') return await propSearch(new URL(req.url).searchParams.get('q'));
     const me = path.match(/^media\/(rec[A-Za-z0-9]{14})\/act$/);
     if (me && req.method === 'POST') return await mediaAct(req, me[1]);
