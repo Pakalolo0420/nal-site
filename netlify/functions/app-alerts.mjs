@@ -2,6 +2,7 @@
 // 1) Each morning (9:00 CT, once a day) when tours are on the books: "Tours today: Eleven North 11:00 AM …".
 // 2) A lead texted back, re-engaged, or came in new → one ping (several at once are bundled into one).
 //    Quiet hours 10 PM–9 AM CT (Andres, Dec 4): nothing is sent, and whatever waited goes out bundled at 9.
+// 3) (Dec 5) A Marketplace reply is waiting for Send in the app (FB Replies, Status Pending): one ping, bundled; marked Alerted.
 // Each lead's "App Alert Key" (reason + reply time) is written after a ping, so the same reply never alerts twice.
 import { at } from '../lib/airtable.mjs';
 import { DEV, devices, send } from '../lib/push.mjs';
@@ -11,6 +12,7 @@ const TOURS = 'tblCNr19fp1fayXLY';
 const L = { name: 'fld8u0JKJLcMhderA', reason: 'fldkEi08GZ4Hx8Uqt', lastReply: 'fld66KLH4ypgbANnx', lastReplyAt: 'fldHUld77bTYtQAWY', created: 'fldvIJQneIopCybh4', key: 'fldGEn3qcuTirfOm5' };
 const TO = { community: 'fld2CAQt7g9XWrdpH', time: 'fldqa2mfYZ2vrEn1d', isToday: 'fld5nM274GJo2Z8k3' };
 const HOT = /Texted back|Re-engaged|New today/;
+const FBR = { table: 'tblUDA5CNclxXOTJX', name: 'fldzrb5YaBmgH8Mfq', msg: 'fldzPj5Ru8Xs1qyZp', alerted: 'fld6QXttddii5YJrU' };
 
 const ct = () => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
@@ -44,13 +46,29 @@ export default async () => {
     await at(DEV.table, { method: 'PATCH', body: JSON.stringify({ records: devs.slice(0, 10).map((d) => ({ id: d.id, fields: { [DEV.tourDate]: now.date } })) }) });
   }
 
+  // Marketplace replies waiting for Send (Dec 5). Doesn't stop the lead check below.
+  let fbm = 'no replies';
+  try {
+    const pend = await list(FBR.table, [FBR.name, FBR.msg], "AND({Status}='Pending',NOT({Alerted}))");
+    if (pend.length) {
+      const one = pend[0];
+      const a = pend.length === 1
+        ? { title: `Marketplace: reply to ${first(one.fields[FBR.name])}`, body: one.fields[FBR.msg] ? `“${txt(one.fields[FBR.msg]).slice(0, 140)}” · tap to review and send` : 'Tap to review and send', url: '/app/', tag: 'nal-fbm' }
+        : { title: `${pend.length} Marketplace replies to send`, body: pend.slice(0, 5).map((x) => first(x.fields[FBR.name])).join(', '), url: '/app/', tag: 'nal-fbm' };
+      fbm = JSON.stringify(await send(a));
+      for (let i = 0; i < pend.length && i < 50; i += 10) {
+        await at(FBR.table, { method: 'PATCH', body: JSON.stringify({ records: pend.slice(i, i + 10).map((x) => ({ id: x.id, fields: { [FBR.alerted]: true } })) }) });
+      }
+    }
+  } catch (e) { fbm = 'fbm error ' + (e && e.message); }
+
   // Replies and new leads.
   const leads = await list(LEADS, [L.name, L.reason, L.lastReply, L.lastReplyAt, L.created, L.key], "OR(FIND('Texted back',{My Day Reason}),FIND('Re-engaged',{My Day Reason}),FIND('New today',{My Day Reason}))");
   const fresh = leads
     .map((r) => ({ r, reason: txt(r.fields[L.reason]), k: `${txt(r.fields[L.reason])}|${r.fields[L.lastReplyAt] || r.fields[L.created] || ''}` }))
     .filter((x) => HOT.test(x.reason) && x.k !== (x.r.fields[L.key] || ''))
     .sort((a, b) => String(b.r.fields[L.lastReplyAt] || '').localeCompare(String(a.r.fields[L.lastReplyAt] || '')));
-  if (!fresh.length) return new Response('nothing new');
+  if (!fresh.length) return new Response('nothing new · ' + fbm);
   // Very first run: everything already on My Day is old news. Mark it without pinging.
   const seed = !leads.some((r) => r.fields[L.key]);
 
@@ -70,7 +88,7 @@ export default async () => {
   for (let i = 0; i < fresh.length && i < 50; i += 10) {
     await at(LEADS, { method: 'PATCH', body: JSON.stringify({ records: fresh.slice(i, i + 10).map((x) => ({ id: x.r.id, fields: { [L.key]: x.k } })) }) });
   }
-  return new Response('leads ' + JSON.stringify(res));
+  return new Response('leads ' + JSON.stringify(res) + ' · ' + fbm);
 };
 
 export const config = { schedule: '*/5 * * * *' };
