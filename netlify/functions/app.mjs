@@ -21,7 +21,7 @@ const L = {
   searchReview: 'fld6ydEpUrn113Nad', source: 'fldP39bWeIU44nLpE', created: 'fldvIJQneIopCybh4', fromPost: 'fldzqCj2mVST66NPN',
   fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS', applyingUnit: 'flda2rToWgDFKwGvt', appLink: 'fldKFCUShzZJWWxcL', leasedUnit: 'fldLNC9rM1OG1SPTY',
 };
-const TO = { name: 'fldVeQVvrSnykcFkd', lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', units: 'fld3qqlX67T2jka7b', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', reaction: 'fldtwF8j7bwgPWzUM', why: 'flduDIQBUDodfY4bA', email: 'fld3H8yby0igBoNM7', isToday: 'fld5nM274GJo2Z8k3', reqEmail: 'fld7ygGV9ewf7oonZ' };
+const TO = { reply: 'fldx1jn6IftVexWRX', name: 'fldVeQVvrSnykcFkd', lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', units: 'fld3qqlX67T2jka7b', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', reaction: 'fldtwF8j7bwgPWzUM', why: 'flduDIQBUDodfY4bA', email: 'fld3H8yby0igBoNM7', isToday: 'fld5nM274GJo2Z8k3', reqEmail: 'fld7ygGV9ewf7oonZ' };
 const XT = { client: 'fldlCRPlcGAiNHtiz', title: 'fldhLc6XiNFewvO30', kind: 'fldGFhdJp0acj7i3D', message: 'fldfTL89xYGcYK5on', phone: 'fld2Nb585oUJ8i8tZ', status: 'fld9LGOIdTbDIXCpA', drafted: 'fldure2Tl6xaMJ5QL' };
 const CLI = { table: 'tblV7vsvI9px99po8', name: 'fldUIQNsdpg07HQX8', unit: 'fldg3vNvc4FVcHnav', rate: 'fldwUXwNpTlarhHhQ', term: 'fldgUU6VECR6DawA1', moveIn: 'fld8ShckmJ7FtOPFI', signed: 'fldkgB4ZsUvhnDY38', ambivo: 'fldffpeJZHVnyh76q', created: 'fldhWzU5ImsDs2NNC', nonPay: 'fldgbj5EBWh0Tgl0i', prop: 'fldzuG3kjazFFqApw', lUnit: 'flduY2Od1vLZpd8r4', lRent: 'fld53fIL3ChU9NLGK', lComm: 'fldcBNiziZZFd3bRH', waiting: 'fldrBi1ruGJy8ti5I', done: 'fldrD9NLl8euOj9rw', stage: 'fldOK2yRLLri2lNed', end: 'fldNaEPTesknTe61F', notice: 'fldAkxbrM70Eu5eam', renew: 'fldcyHdjK2I5K6Awp' };
 const ME = { table: 'tbl8LWI09zUXBjIY8', file: 'fldFTm1jFrH3NHv4z', link: 'fldYyQ5nrRT4aXS8j', taken: 'fldeD5vm7iCY7DjDv', property: 'fldRlYnDRG8h5GZuT', note: 'fldmK2h92tl80feh3' };
@@ -172,8 +172,8 @@ async function lead(id) {
   const tourIds = (f[L.tours] || []).filter((x) => REC.test(x)).slice(0, 20);
   let tours = [];
   if (tourIds.length) {
-    const tr = await all(T.tours, [TO.community, TO.time, TO.status], `OR(${tourIds.map((t) => `RECORD_ID()='${t}'`).join(',')})`);
-    tours = tr.map((t) => ({ community: t.fields[TO.community] || '', time: t.fields[TO.time] || '', status: sel(t.fields[TO.status]) }))
+    const tr = await all(T.tours, [TO.community, TO.time, TO.status, TO.reply], `OR(${tourIds.map((t) => `RECORD_ID()='${t}'`).join(',')})`);
+    tours = tr.map((t) => ({ community: t.fields[TO.community] || '', time: t.fields[TO.time] || '', status: sel(t.fields[TO.status]), reply: String(t.fields[TO.reply] || '').split('\n')[0] }))
       .filter((t) => t.status !== 'Cancelled').sort((a, b) => String(a.time).localeCompare(String(b.time)));
   }
   return json({
@@ -353,7 +353,7 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: '
 const ids = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : x.id)) : []);
 async function toursPage() {
   const [tours, leads, matches, texts] = await Promise.all([
-    all(T.tours, [TO.name, TO.lead, TO.community, TO.units, TO.time, TO.status, TO.reaction, TO.why, TO.email, TO.isToday, TO.reqEmail], "AND({Status}!='Cancelled',OR({Status}!='Toured',{Tour Time}='',IS_AFTER({Tour Time},DATEADD(TODAY(),-60,'days'))))"),
+    all(T.tours, [TO.name, TO.lead, TO.community, TO.units, TO.time, TO.status, TO.reaction, TO.why, TO.email, TO.isToday, TO.reqEmail, TO.reply], "AND({Status}!='Cancelled',OR({Status}!='Toured',{Tour Time}='',IS_AFTER({Tour Time},DATEADD(TODAY(),-60,'days'))))"),
     all(T.leads, [L.name, L.stage, L.number, L.searchSummary], "AND({Stage}!='Lost',{Stage}!='Leased')"),
     all(T.matches, [M.lead, M.community, M.unit, M.status, M.tours], "OR({Status}='Loved',{Status}='Liked',{Tours}!='')"),
     all(T.texts, [XT.title, XT.kind, XT.message, XT.phone, XT.status, XT.drafted], "AND({Status}='Pending',{Kind}='Post-tour')"),
@@ -377,7 +377,7 @@ async function toursPage() {
     const choices = (toured.length ? toured : lm.filter((m) => ['Loved', 'Liked'].includes(sel(m.fields[M.status])))).map((m) => ({ id: m.id, label: `${m.fields[M.community] || ''} #${m.fields[M.unit] || ''}` }));
     return {
       id: r.id, name: r.fields[L.name] || 'Unnamed', stage: sel(r.fields[L.stage]), number: r.fields[L.number] || '', summary: r.fields[L.searchSummary] || '', choices,
-      tours: lt.map((t) => ({ id: t.id, community: String(t.fields[TO.community] || ''), status: st(t), time: t.fields[TO.time] || '', when: when(t.fields[TO.time]), past: t.fields[TO.time] ? Date.parse(t.fields[TO.time]) < Date.now() : false, reaction: sel(t.fields[TO.reaction]), why: t.fields[TO.why] || '', units: (Array.isArray(t.fields[TO.units]) ? t.fields[TO.units].length : 0) })),
+      tours: lt.map((t) => ({ id: t.id, community: String(t.fields[TO.community] || ''), status: st(t), reply: String(t.fields[TO.reply] || '').split('\n')[0], time: t.fields[TO.time] || '', when: when(t.fields[TO.time]), past: t.fields[TO.time] ? Date.parse(t.fields[TO.time]) < Date.now() : false, reaction: sel(t.fields[TO.reaction]), why: t.fields[TO.why] || '', units: (Array.isArray(t.fields[TO.units]) ? t.fields[TO.units].length : 0) })),
     };
   });
   const post = texts.sort((a, b) => String(a.fields[XT.drafted] || '').localeCompare(String(b.fields[XT.drafted] || '')))
