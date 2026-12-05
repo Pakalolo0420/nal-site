@@ -1,5 +1,5 @@
 // NashApts app · Searching, Tours, Leased (loaded on demand)
-import { AT, Alerts, CLOSED, Chips, DEMO, FIT, FOLLOW, Header, LOST, Link, PAGES, SEARCH_REVIEW_LINK, STAGE_ORDER, Tabs, TextCard, Toast, api, b64u, copyText, ctDate, ctLocalToIso, first, firstName, fmtWhen, go, html, money, prettyDay, priority, pushOK, pushOn, render, setRouter, setSignedOut, shortDay, smsHref, ten, useEffect, useMemo, useRef, useState } from './core.js';
+import { Notes, AT, Alerts, CLOSED, Chips, DEMO, FIT, FOLLOW, Header, LOST, Link, PAGES, SEARCH_REVIEW_LINK, STAGE_ORDER, Tabs, TextCard, Toast, api, b64u, copyText, ctDate, ctLocalToIso, first, firstName, fmtWhen, go, html, money, prettyDay, priority, pushOK, pushOn, render, setRouter, setSignedOut, shortDay, smsHref, ten, useEffect, useMemo, useRef, useState } from './core.js';
 // ---------- Searching (stage 2) ----------
 function Searching(props) {
   const [leads, setLeads] = useState(null);
@@ -34,7 +34,7 @@ function Searching(props) {
     </div>`;
     return html`<div class="card" style="margin-bottom:10px" key=${l.id}>
       <${Link} class="nm" href=${'/app/leads/' + l.id}>${l.name} ›</${Link}>
-      ${l.summary && html`<div class="meta">${l.summary}</div>`}
+      ${l.summary && html`<${Notes} text=${l.summary} short=${true} />`}
       <div style="margin-top:8px">${l.ready ? html`<span class="pill g">List ready · ${on.length} on it</span>` : html`<span class="pill">${l.spark || 'No SparkAPT search yet'}</span>`}${l.tours.length ? html`<span class="pill br">${l.tours.length} tour${l.tours.length === 1 ? '' : 's'} started</span>` : null}${l.followUp ? html`<span class="pill">Follow up ${String(l.followUp).slice(5, 10).replace('-', '/')}</span>` : null}</div>
       <div class="btns" style="margin-top:8px">
         ${l.ready && html`<button class=${'b' + (is('list') ? ' on' : ' p')} onClick=${() => toggle(l.id, 'list')}>Review list</button>`}
@@ -84,7 +84,8 @@ function TourRow(props) {
   const [why, setWhy] = useState(t.why);
   useEffect(() => { if (why === t.why) return; const h = setTimeout(() => props.act(t.id, { action: 'why', text: why }, true), 900); return () => clearTimeout(h); }, [why]);
   return html`<div class="unit on" style="opacity:1">
-    <div class="u1"><div class="w"><b>${t.community}</b>${t.units ? html` <span class="meta">${t.units} unit${t.units === 1 ? '' : 's'}</span>` : null}</div><span class="meta">${t.status}</span></div>
+    <div class="u1"><div class="w"><b>${t.community}</b>${t.units ? html` <span class="meta">${t.units} unit${t.units === 1 ? '' : 's'}</span>` : null}</div><span class=${'pill ' + (t.status === 'Confirmed' ? 'g' : '')} style="margin:0;white-space:nowrap">${t.status === 'Confirmed' ? '✓ ' : ''}${t.status}</span></div>
+    ${t.time && !t.past && t.status === 'Request Sent' ? html`<div class="btns" style="margin-top:6px"><button class="b" disabled=${props.busy} onClick=${() => props.act(t.id, { action: 'confirmed' })}>✓ They confirmed</button></div>` : null}
     ${!t.time ? html`<${WhenPicker} label="Set tour and draft email" busy=${props.busy} onPick=${(iso) => props.act(t.id, { action: 'time', iso })} />` : html`<div class="meta" style="margin-top:4px">${t.when}</div>`}
     ${t.time && t.past && html`<div style="margin-top:8px"><div class="btns">${['Loved it', 'Maybe', 'Not for me'].map((r) => html`<button class=${'b' + (t.reaction === r ? ' on' : '')} disabled=${props.busy} onClick=${() => props.act(t.id, { action: 'react', r })}>${r}</button>`)}</div>
       <input type="text" style="margin-top:8px" placeholder="Why, in a few words" value=${why} onInput=${(e) => setWhy(e.target.value)} /></div>`}
@@ -128,7 +129,7 @@ function Tours(props) {
         const pick = l.choices.find((c) => c.id === apply.pick);
         return html`<div class="card" style="margin-bottom:10px" key=${l.id}>
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><${Link} class="nm" href=${'/app/leads/' + l.id}>${l.name} ›</${Link}><span class="pill br">${l.stage || 'No stage'}</span></div>
-          ${l.summary && html`<div class="meta">${l.summary}</div>`}
+          ${l.summary && html`<${Notes} text=${l.summary} short=${true} />`}
           <div style="margin-top:8px">${l.tours.map((t) => html`<${TourRow} key=${t.id} t=${t} busy=${busy} act=${act} />`)}</div>
           <div class="btns" style="margin-top:8px"><button class=${'b' + (open ? ' on' : ' p')} onClick=${() => setApply(open ? { id: '', link: '', pick: '' } : { id: l.id, link: '', pick: '' })}>Applied →</button>${tel && html`<a class="b" href=${'tel:' + tel}>Call</a>`}</div>
           ${open && html`<div style="margin-top:10px"><input type="text" placeholder="Application link (optional)" value=${apply.link} onInput=${(e) => setApply({ ...apply, link: e.target.value })} />
