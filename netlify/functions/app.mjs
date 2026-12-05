@@ -1,0 +1,254 @@
+// NashApts Dashboard app (nashapts.com/app): one router for /api/app/*.
+// Sign-in: Google ID token (andres@nashapts.com only) → our own signed session cookie (90 days).
+// Data: Airtable stays the only store. These functions read and write through the AIRTABLE_TOKEN that already lives in
+// Netlify's environment; nothing is cached or copied. Only whitelisted fields leave the function.
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { at, json } from '../lib/airtable.mjs';
+
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '57667287146-hcb6chqpes323s3rmpv0pb66sr76lmpf.apps.googleusercontent.com';
+const ALLOWED = ['andres@nashapts.com'];
+const COOKIE = 'nal_app';
+const MAX_AGE = 90 * 86400;
+
+const T = { leads: 'tbl9TFoNevljjFNSA', tours: 'tblCNr19fp1fayXLY', texts: 'tbl1oD9cEbo6Roynr', posts: 'tblPIFwsSaZuvu7bn', runs: 'tblfgU9H3loaYXO0F' };
+const L = {
+  name: 'fld8u0JKJLcMhderA', number: 'fldtRo2SjPbIibgGk', stage: 'fldKXV3q24rzwO6x3', lostReason: 'fldN6AKcN3hlAl1um',
+  lostNote: 'fldqVdtENeZex3vrv', leasedElsewhere: 'fldEUQtyGqyIcuDja', meeting: 'fld4YXz1PJHGYbZ0M', followUp: 'fld5gQLuiJ9wiPNzY',
+  touches: 'fld5qHPaeLb5jOpVP', lastTouch: 'fldzMGX6bOq9oecxG', lastCall: 'fldx3rnWFjQvKBdSr', doneToday: 'flde06dMVdWIIC32m',
+  sparkStatus: 'fldjHeLPeF3yr5xDT', daysInStage: 'fldTnqN9XTNu5vnOD', log: 'fldBR7XEnlJwRKED2', lastReply: 'fld66KLH4ypgbANnx',
+  lastReplyAt: 'fldHUld77bTYtQAWY', reason: 'fldkEi08GZ4Hx8Uqt', searchSummary: 'fldySKvLGRd5JQXRZ', textMessage: 'fldzcYnweT9V7YIdn',
+  searchReview: 'fld6ydEpUrn113Nad', source: 'fldP39bWeIU44nLpE', created: 'fldvIJQneIopCybh4', fromPost: 'fldzqCj2mVST66NPN',
+  fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff',
+};
+const TO = { lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', isToday: 'fld5nM274GJo2Z8k3' };
+const X = { kind: 'fldGFhdJp0acj7i3D', status: 'fld9LGOIdTbDIXCpA' };
+const PQ = { status: 'fld5Ut4f76OSTkt3w', drafted: 'fld2DBN4QcYu9eyNk' };
+const MR = { date: 'fldyvJqNBAHcxF3qA', doneAt: 'fld42jilFfVHQwFmU' };
+
+const EARLY = ['New', 'Reaching Out', 'Call Scheduled', 'Re-engaged', 'Nurture'];
+const LOST = ['Disqualified', 'Resource List Only', 'Leased Private Rental', 'Leased Non-Paying Apt', 'Ghosted', 'Denied', 'Spam', 'Duplicate', 'No Longer Searching', 'Other'];
+const FIT = ['Recent eviction', 'Felony', 'Sex offense', 'Bankruptcy', 'Budget too low', 'Too many pets', 'Section 8 / voucher', 'Veteran', 'Outside area'];
+const REC = /^rec[A-Za-z0-9]{14}$/;
+
+// ---------- session ----------
+function key() {
+  const t = process.env.AIRTABLE_TOKEN || '';
+  if (!t) throw new Error('missing token');
+  return createHmac('sha256', t).update('nal-app-session-v1').digest();
+}
+const b64 = (s) => Buffer.from(s).toString('base64url');
+function sign(email) {
+  const body = b64(JSON.stringify({ e: email, x: Math.floor(Date.now() / 1000) + MAX_AGE }));
+  return body + '.' + createHmac('sha256', key()).update(body).digest('base64url');
+}
+function who(req) {
+  const m = (req.headers.get('cookie') || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+  if (!m) return null;
+  const [body, sig] = m[1].split('.');
+  if (!body || !sig) return null;
+  const want = createHmac('sha256', key()).update(body).digest();
+  const got = Buffer.from(sig, 'base64url');
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString());
+    if (!ALLOWED.includes(p.e) || p.x < Date.now() / 1000) return null;
+    return p.e;
+  } catch { return null; }
+}
+const cookie = (v, age) => `${COOKIE}=${v}; Path=/api/app; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`;
+
+// ---------- helpers ----------
+function ctDate(offsetDays = 0) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + offsetDays * 86400000));
+}
+function stamp() {
+  return new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(',', '');
+}
+const sel = (v) => (v && typeof v === 'object' ? v.name || '' : v || '');
+async function all(table, fields, formula) {
+  const out = [];
+  let offset = '';
+  do {
+    const q = new URLSearchParams({ returnFieldsByFieldId: 'true', pageSize: '100' });
+    fields.forEach((f) => q.append('fields[]', f));
+    if (formula) q.set('filterByFormula', formula);
+    if (offset) q.set('offset', offset);
+    const r = await at(`${table}?${q}`);
+    out.push(...r.records);
+    offset = r.offset || '';
+  } while (offset && out.length < 2000);
+  return out;
+}
+const LEAD_FORMULA = "OR({My Day Reason}!='', AND({Stage}!='Lost',{Stage}!='Leased'), {Next Follow-Up}!='', IS_AFTER({Last Reply At},DATEADD(NOW(),-90,'days')), IS_AFTER({Last Touch},DATEADD(NOW(),-90,'days')), IS_AFTER({Original Lead Date},DATEADD(NOW(),-90,'days')))";
+const LIST_FIELDS = [L.name, L.stage, L.reason, L.daysInStage, L.followUp, L.lastReplyAt, L.sparkStatus, L.source, L.created, L.fromPost];
+function row(r) {
+  const f = r.fields;
+  return { id: r.id, name: f[L.name] || 'Unnamed', stage: sel(f[L.stage]), reason: f[L.reason] || '', days: Number(f[L.daysInStage]) || 0, followUp: f[L.followUp] || '', spark: sel(f[L.sparkStatus]) };
+}
+
+// ---------- endpoints ----------
+async function login(req) {
+  const b = await req.json().catch(() => ({}));
+  const cred = String(b.credential || '');
+  if (!cred || GOOGLE_CLIENT_ID.startsWith('__')) return json({ error: 'sign-in not set up' }, 400);
+  const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(cred));
+  if (!r.ok) return json({ error: 'Google did not accept that sign-in' }, 401);
+  const c = await r.json();
+  const email = String(c.email || '').toLowerCase();
+  if (c.aud !== GOOGLE_CLIENT_ID || String(c.email_verified) !== 'true' || !ALLOWED.includes(email) || Number(c.exp) < Date.now() / 1000) {
+    return json({ error: 'This account can’t open the NashApts app.' }, 403);
+  }
+  return new Response(JSON.stringify({ ok: true, email }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': cookie(sign(email), MAX_AGE) } });
+}
+
+async function day() {
+  const [leads, tours, texts, posts, runs] = await Promise.all([
+    all(T.leads, LIST_FIELDS, LEAD_FORMULA),
+    all(T.tours, [TO.status, TO.time, TO.isToday], "AND({Status}!='Cancelled',{Status}!='Toured')"),
+    all(T.texts, [X.kind, X.status], "{Status}='Pending'"),
+    all(T.posts, [PQ.status, PQ.drafted], "OR({Status}='Suggested',{Status}='Ready')"),
+    all(T.runs, [MR.date, MR.doneAt], "IS_AFTER({Date},DATEADD(TODAY(),-60,'days'))"),
+  ]);
+  const reason = (r) => r.fields[L.reason] || '';
+  const week = new Date(Date.now() - 7 * 86400000).toISOString();
+  const now = Date.now();
+  return json({
+    today: ctDate(0),
+    reply: leads.filter((r) => /New today|Texted back|Re-engaged/.test(reason(r))).length,
+    follow: leads.filter((r) => reason(r) && !/New today|Texted back|Re-engaged|SparkAPT/.test(reason(r))).length,
+    tag: leads.filter((r) => sel(r.fields[L.source]) === 'Facebook Marketplace' && String(r.fields[L.created] || '') >= week && !(r.fields[L.fromPost] || []).length).length,
+    lists: leads.filter((r) => sel(r.fields[L.sparkStatus]) === 'Matches Ready').length,
+    toursToday: tours.filter((t) => Number(t.fields[TO.isToday]) === 1).length,
+    tourSends: tours.filter((t) => sel(t.fields[TO.status]) === 'Draft Ready' && t.fields[TO.time] && new Date(t.fields[TO.time]).getTime() > now - 3600000).length,
+    postTour: texts.filter((x) => sel(x.fields[X.kind]) === 'Post-tour').length,
+    clientTexts: texts.filter((x) => sel(x.fields[X.kind]) !== 'Post-tour').length,
+    applied: leads.filter((r) => sel(r.fields[L.stage]) === 'Applied').length,
+    review: posts.filter((p) => sel(p.fields[PQ.status]) === 'Suggested').length,
+    publish: posts.filter((p) => sel(p.fields[PQ.status]) === 'Ready' && p.fields[PQ.drafted]).length,
+    runs: runs.map((r) => ({ date: String(r.fields[MR.date] || '').slice(0, 10), doneAt: r.fields[MR.doneAt] || '' })),
+  });
+}
+
+async function leadsList() {
+  const leads = await all(T.leads, LIST_FIELDS, LEAD_FORMULA);
+  return json({ leads: leads.map(row) });
+}
+
+async function lead(id) {
+  if (!REC.test(id)) return json({ error: 'not found' }, 404);
+  const r = await at(`${T.leads}/${id}?returnFieldsByFieldId=true`);
+  const f = r.fields;
+  const tourIds = (f[L.tours] || []).filter((x) => REC.test(x)).slice(0, 20);
+  let tours = [];
+  if (tourIds.length) {
+    const tr = await all(T.tours, [TO.community, TO.time, TO.status], `OR(${tourIds.map((t) => `RECORD_ID()='${t}'`).join(',')})`);
+    tours = tr.map((t) => ({ community: t.fields[TO.community] || '', time: t.fields[TO.time] || '', status: sel(t.fields[TO.status]) }))
+      .filter((t) => t.status !== 'Cancelled').sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  }
+  return json({
+    ...row(r),
+    number: f[L.number] || '', searchSummary: f[L.searchSummary] || '', lastReply: f[L.lastReply] || '', lastReplyAt: f[L.lastReplyAt] || '',
+    textMessage: f[L.textMessage] || '', meeting: f[L.meeting] || '', searchReview: f[L.searchReview] || '', log: String(f[L.log] || '').split('\n').slice(0, 12).join('\n'),
+    fit: (f[L.fitIssue] || []).map(sel), doneToday: !!f[L.doneToday], tours,
+  });
+}
+
+async function act(req, id) {
+  if (!REC.test(id)) return json({ error: 'not found' }, 404);
+  const b = await req.json().catch(() => ({}));
+  const cur = await at(`${T.leads}/${id}?returnFieldsByFieldId=true`);
+  const f0 = cur.fields;
+  const stage = sel(f0[L.stage]);
+  const fields = {};
+  let text = '';
+  let touch = false;
+  const days = (n) => Math.max(0, Math.min(365, Math.round(Number(n) || 0)));
+  switch (b.action) {
+    case 'log': {
+      const what = String(b.what || '');
+      if (!['Texted', 'Called', 'No answer'].includes(what)) return json({ error: 'bad action' }, 400);
+      text = what; touch = true;
+      if (what === 'Called') fields[L.lastCall] = new Date().toISOString();
+      break;
+    }
+    case 'texted': {
+      const p = String(b.preview || '').trim();
+      text = p ? `Texted from the app: "${p.slice(0, 60)}${p.length > 60 ? '…' : ''}"` : 'Texted'; touch = true;
+      break;
+    }
+    case 'reviewSent':
+      text = 'Texted search review link'; touch = true; fields[L.followUp] = ctDate(3);
+      break;
+    case 'callBooked': {
+      const iso = String(b.iso || '');
+      if (Number.isNaN(Date.parse(iso))) return json({ error: 'bad time' }, 400);
+      fields[L.meeting] = new Date(iso).toISOString();
+      if (EARLY.includes(stage)) fields[L.stage] = 'Call Scheduled';
+      text = `Call booked for ${new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`; touch = true;
+      break;
+    }
+    case 'stage': {
+      const s = String(b.stage || '');
+      if (!['Searching', 'Nurture'].includes(s)) return json({ error: 'bad stage' }, 400);
+      fields[L.stage] = s; text = `Stage → ${s}`;
+      break;
+    }
+    case 'followUp': {
+      const n = days(b.days);
+      fields[L.followUp] = ctDate(n); text = `Follow-up set for ${b.label || n + ' days'}`;
+      break;
+    }
+    case 'note': {
+      const n = String(b.text || '').trim().slice(0, 2000);
+      if (!n) return json({ error: 'empty note' }, 400);
+      text = `Note · ${n}`;
+      break;
+    }
+    case 'done':
+      fields[L.doneToday] = true; text = 'Done for today';
+      break;
+    case 'lost': {
+      const reason = String(b.reason || '');
+      if (!LOST.includes(reason)) return json({ error: 'bad reason' }, 400);
+      const note = String(b.note || '').trim().slice(0, 1000);
+      if (reason === 'Other' && !note) return json({ error: 'Other needs a note' }, 400);
+      fields[L.stage] = 'Lost'; fields[L.lostReason] = reason;
+      if (note) fields[L.lostNote] = note;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(b.checkBack || ''))) fields[L.followUp] = b.checkBack;
+      if (/^Leased/.test(reason) && String(b.where || '').trim()) fields[L.leasedElsewhere] = String(b.where).trim().slice(0, 200);
+      if (['Disqualified', 'Resource List Only'].includes(reason) && Array.isArray(b.fit)) fields[L.fitIssue] = b.fit.filter((x) => FIT.includes(x));
+      const bits = [note, fields[L.followUp] ? 'check back ' + fields[L.followUp] : ''].filter(Boolean);
+      text = `Stage → Lost · ${reason}${bits.length ? ' (' + bits.join('; ') + ')' : ''}`;
+      break;
+    }
+    default:
+      return json({ error: 'bad action' }, 400);
+  }
+  const log = String(f0[L.log] || '');
+  fields[L.log] = `${stamp()} · ${text}` + (log ? `\n${log}` : '');
+  if (touch) { fields[L.touches] = (Number(f0[L.touches]) || 0) + 1; fields[L.lastTouch] = new Date().toISOString(); }
+  await at(`${T.leads}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  return json({ ok: true, said: text });
+}
+
+export default async (req) => {
+  const path = new URL(req.url).pathname.replace(/^\/api\/app\/?/, '');
+  try {
+    if (path === 'login' && req.method === 'POST') return await login(req);
+    if (path === 'logout') return new Response('{"ok":true}', { headers: { 'content-type': 'application/json', 'set-cookie': cookie('', 0) } });
+    if (path === 'config') return json({ clientId: GOOGLE_CLIENT_ID.startsWith('__') ? '' : GOOGLE_CLIENT_ID });
+    const email = who(req);
+    if (!email) return json({ error: 'signed out' }, 401);
+    if (path === 'me') return json({ email });
+    if (path === 'day') return await day();
+    if (path === 'leads') return await leadsList();
+    const m = path.match(/^leads\/(rec[A-Za-z0-9]{14})(\/act)?$/);
+    if (m && !m[2] && req.method === 'GET') return await lead(m[1]);
+    if (m && m[2] && req.method === 'POST') return await act(req, m[1]);
+    return json({ error: 'not found' }, 404);
+  } catch (e) {
+    return json({ error: 'unavailable', detail: String((e && e.message) || '') }, 503);
+  }
+};
+
+export const config = { path: '/api/app/*' };
