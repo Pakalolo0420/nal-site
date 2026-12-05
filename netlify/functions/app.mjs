@@ -412,6 +412,10 @@ async function tourAct(req, id) {
       await leadLog(leadId, `Tour request sent to ${comm} for ${when(f[TO.time])}`);
       return json({ ok: true, said: `Tour request sent to ${comm}` });
     }
+    case 'confirmed':
+      await patch({ [TO.status]: 'Confirmed' });
+      await leadLog(leadId, `Tour confirmed: ${comm} ${when(f[TO.time])}`);
+      return json({ ok: true, said: `${comm} confirmed` });
     case 'alreadySent':
       await patch({ [TO.status]: 'Request Sent' });
       return json({ ok: true, said: `${comm} marked sent` });
