@@ -191,7 +191,7 @@ function MyDay(props) {
       <div class="t">${left ? `${left} thing${left === 1 ? '' : 's'} left` : 'All done ✓'}<small>${streak ? `${streak}-day streak` : 'Start a streak today'}</small></div></div>
 
     ${group('Lead flow', flow)}
-    ${group('Business', biz, html`<a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></a>`)}
+    ${group('Business', biz, html`<${Link} class="count" href="/app/communities"><span class="n">⌂</span><span class="l"><b>Communities</b><small>Search, specials, fees, floor plans, leasing office</small></span><span class="ar">›</span></${Link}><a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></a>`)}
     ${n ? html`<${Link} class="nextup" href=${'/app/leads/' + n.id}><span class="av">${initials(n.name)}</span><span class="w"><span class="k">NEXT UP</span><b>${remind(n)}</b><small>${n.lastReply && /Texted back|Re-engaged/.test(n.reason) ? `"${n.lastReply}"` : n.reason}</small></span><span class="ar">›</span></${Link}>` : null}
     <${Alerts} toast=${props.toast} />
   </main>`;
@@ -514,15 +514,17 @@ function FieldRow(props) {
   const [edit, setEdit] = useState(false); const [v, setV] = useState(f.value ?? '');
   useEffect(() => setV(f.value ?? ''), [f.value]);
   const save = (val) => { setEdit(false); if (String(val ?? '') !== String(f.value ?? '')) props.save(f.id, val); };
-  const shown = f.type === 'currency' ? money(f.value) : f.type === 'date' ? prettyDay(f.value) : f.type === 'number' && f.value === '' ? '' : String(f.value ?? '');
+  const shown = f.type === 'percent' && f.value !== '' ? f.value + '%' : f.type === 'currency' ? money(f.value) : f.type === 'date' ? prettyDay(f.value) : f.type === 'number' && f.value === '' ? '' : String(f.value ?? '');
   if (f.type === 'checkbox') return html`<div class="frow"><span class="fl">${f.label}</span><button class=${'b' + (f.value ? ' on' : '')} style="min-height:36px" onClick=${() => props.save(f.id, !f.value)}>${f.value ? '✓ Done' : 'Not yet'}</button></div>`;
   if (f.type === 'select') return html`<div class="frow"><span class="fl">${f.label}</span><select value=${f.value || ''} onChange=${(e) => props.save(f.id, e.target.value)}><option value="">—</option>${f.choices.map((c) => html`<option value=${c}>${c}</option>`)}</select></div>`;
+  if (f.type === 'romoney') return html`<div class="frow"><span class="fl">${f.label}</span><span class="fv">${money(f.value) || '—'}</span></div>`;
+  if (f.type === 'multi') return html`<div class="frow"><span class="fl">${f.label}</span><span class="fv" style="font-size:13px">${f.value || '—'}</span></div>`;
   if (f.type === 'ro' || f.type === 'prop') return html`<div class="frow"><span class="fl">${f.label}</span><span class="fv">${f.type === 'ro' && /^\d{4}-\d{2}-\d{2}/.test(shown) ? prettyDay(shown) : shown || '—'}</span></div>`;
   if (f.type === 'long') return html`<div><textarea value=${v} onInput=${(e) => setV(e.target.value)} onBlur=${() => save(v)} placeholder="Notes"></textarea></div>`;
   const tel = f.type === 'phone' ? String(f.value || '').replace(/[^0-9+]/g, '') : '';
   return html`<div class="frow"><span class="fl">${f.label}</span>
-    ${edit ? html`<input autofocus type=${f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : 'text'} inputmode=${['number', 'currency'].includes(f.type) ? 'decimal' : f.type === 'phone' ? 'tel' : null} value=${v} onInput=${(e) => setV(e.target.value)} onBlur=${() => save(v)} onKeyDown=${(e) => { if (e.key === 'Enter') save(v); }} style="max-width:60%" />`
-      : html`<span class="fv"><button class="lnk" style="color:var(--cream);text-decoration:none" onClick=${() => setEdit(true)}>${shown || html`<span class="meta">add</span>`}</button>${tel && html` <a class="lnk" href=${'tel:' + tel}>Call</a> <a class="lnk" href=${'sms:' + tel}>Text</a>`}${f.type === 'email' && f.value ? html` <a class="lnk" href=${'mailto:' + f.value}>Email</a>` : null}</span>`}
+    ${edit ? html`<input autofocus type=${f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text'} inputmode=${['number', 'currency', 'percent'].includes(f.type) ? 'decimal' : f.type === 'phone' ? 'tel' : null} value=${v} onInput=${(e) => setV(e.target.value)} onBlur=${() => save(v)} onKeyDown=${(e) => { if (e.key === 'Enter') save(v); }} style="max-width:60%" />`
+      : html`<span class="fv"><button class="lnk" style="color:var(--cream);text-decoration:none" onClick=${() => setEdit(true)}>${shown || html`<span class="meta">add</span>`}</button>${tel && html` <a class="lnk" href=${'tel:' + tel}>Call</a> <a class="lnk" href=${'sms:' + tel}>Text</a>`}${f.type === 'email' && f.value ? html` <a class="lnk" href=${'mailto:' + f.value}>Email</a>` : null}${f.type === 'url' && f.value ? html` <a class="lnk" href=${f.value} target="_blank" rel="noreferrer">Open ↗</a>` : null}${f.type === 'address' && f.value ? html` <a class="lnk" href=${'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(f.value)} target="_blank" rel="noreferrer">Map</a>` : null}</span>`}
   </div>`;
 }
 function ClientRecord(props) {
@@ -533,6 +535,44 @@ function ClientRecord(props) {
   if (!c) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading…</div>`}</main>`;
   return html`<main>${err && html`<div class="err">${err}</div>`}
     ${c.sections.map((s) => html`<section class="sec"><h3>${s.title}</h3><div class="card">${s.fields.map((f) => html`<${FieldRow} key=${f.id} f=${f} save=${save} />`)}</div></section>`)}
+  </main>`;
+}
+
+// ---------- Communities ----------
+function Communities() {
+  const [list, setList] = useState(null); const [err, setErr] = useState(''); const [q, setQ] = useState(''); const [fl, setFl] = useState('');
+  useEffect(() => { api('communities').then((x) => setList(x.communities)).catch((e) => setErr(e.message)); }, []);
+  const t = q.trim().toLowerCase();
+  const paying = (c) => /^(Contracted|Pays)/.test(c.status);
+  const rows = (list || []).filter((c) => (!t || `${c.name} ${c.hood}`.toLowerCase().includes(t)) && (fl !== 'pay' || paying(c)) && (fl !== 'pet' || c.pet) && (fl !== 'second' || c.second) && (fl !== 'special' || c.special));
+  const chip = (k, l) => html`<button class=${'chip' + (fl === k ? ' on' : '')} onClick=${() => setFl(fl === k ? '' : k)}>${l}</button>`;
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    <input type="text" placeholder="Search community or neighborhood" value=${q} onInput=${(e) => setQ(e.target.value)} />
+    <div class="chips" style="margin-top:8px">${chip('pay', 'Paying')}${chip('special', 'Has specials')}${chip('pet', 'Pet friendly')}${chip('second', 'Second chance')}</div>
+    ${!list && !err ? html`<div class="empty">Loading communities…</div>` : null}
+    ${list && html`<p class="meta" style="margin:4px 2px 8px">${rows.length} ${rows.length === 1 ? 'community' : 'communities'}</p>`}
+    ${rows.slice(0, 120).map((c) => html`<${Link} class="row" href=${'/app/communities/' + c.id}><div style="min-width:0"><div class="nm">${c.name}</div><div class="rs">${[c.hood, c.rent].filter(Boolean).join(' · ') || '—'}</div>${c.special && html`<div class="rs" style="color:var(--brass2)">${c.special}</div>`}</div><span class="d">${paying(c) ? html`<span class="pill g" style="margin:0">Pays</span>` : c.status === 'Does Not Pay' ? html`<span class="pill" style="margin:0">No pay</span>` : ''} ›</span></${Link}>`)}
+    ${rows.length > 120 ? html`<p class="meta">Showing 120 of ${rows.length}. Search to narrow.</p>` : null}
+  </main>`;
+}
+function RecordPage(props) {
+  const [c, setC] = useState(null); const [err, setErr] = useState('');
+  const load = () => api(props.path).then((x) => { setC(x); props.setTitle(x.name); setErr(''); }).catch((e) => setErr(e.message));
+  useEffect(load, [props.path]);
+  const save = async (field, value) => { try { const r = await api(`${props.path}/act`, { action: 'set', field, value }); props.toast(r.said); load(); } catch (e) { setErr(e.message); } };
+  if (!c) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading…</div>`}</main>`;
+  const sec = (s) => html`<section class="sec"><h3>${s.title}</h3><div class="card">${s.fields.map((f) => html`<${FieldRow} key=${f.id} f=${f} save=${save} />`)}</div></section>`;
+  return html`<main>${err && html`<div class="err">${err}</div>`}
+    ${c.links && (c.links.drive || c.links.map) ? html`<div class="btns" style="margin-top:6px">${c.links.map ? html`<a class="b" href=${c.links.map} target="_blank" rel="noreferrer">Map</a>` : null}${c.links.drive ? html`<a class="b" href=${c.links.drive} target="_blank" rel="noreferrer">Photo folder</a>` : null}</div>` : null}
+    ${c.sections.slice(0, 3).map(sec)}
+    ${c.plans && html`<section class="sec"><h3>Floor plans (${c.plans.length})</h3>${!c.plans.length ? html`<p class="meta">No floor plans on file.</p>` : c.plans.map((p) => html`<div class="unit on" style=${p.active ? '' : 'opacity:.55'}>
+      <div class="u1"><div class="w"><b>${p.name}</b> <span class="meta">${[p.beds, p.baths !== '' ? p.baths + ' ba' : '', p.sqft ? p.sqft + (p.sqftMax ? '–' + p.sqftMax : '') + ' sq ft' : ''].filter(Boolean).join(' · ')}</span>
+        <div class="meta">${p.rent ? `from ${money(p.rent)}` : 'No rent on file'}${p.checked ? ` · checked ${shortDay(p.checked)}` : ''}${p.active ? '' : ' · inactive'}</div></div>
+        ${p.img ? html`<a href=${p.img} target="_blank" rel="noreferrer"><img src=${p.img} alt="" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:8px" /></a>` : null}</div>
+      ${p.folder ? html`<div class="u2"><a class="lnk" href=${p.folder} target="_blank" rel="noreferrer">Photos ↗</a></div>` : null}</div>`)}</section>`}
+    ${c.sections.slice(3).map(sec)}
+    ${c.photos && c.photos.length ? html`<section class="sec"><h3>Amenity photos</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${c.photos.map((ph) => html`<a href=${ph.url} target="_blank" rel="noreferrer"><img src=${ph.thumb} alt="" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px" /></a>`)}</div></section>` : null}
   </main>`;
 }
 
@@ -686,10 +726,17 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (/^\/app\/communities\/rec[A-Za-z0-9]{14}/.test(p)) {
+    const pid = p.split('/')[3];
+    head = html`<${Header} kicker="Community" title=${title || 'Community'} back=${true} />`;
+    body = html`<${RecordPage} key=${pid} path=${'communities/' + pid} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/communities')) {
+    head = html`<${Header} kicker="Nashapts" title="Communities" />`;
+    body = html`<${Communities} />`;
   } else if (/^\/app\/clients\/rec[A-Za-z0-9]{14}/.test(p)) {
     const cid = p.split('/')[3];
     head = html`<${Header} kicker="Stage 5 of 5 · Client" title=${title || 'Client'} back=${true} />`;
-    body = html`<${ClientRecord} key=${cid} id=${cid} toast=${setToast} setTitle=${setTitle} />`;
+    body = html`<${RecordPage} key=${cid} path=${'clients/' + cid} toast=${setToast} setTitle=${setTitle} />`;
   } else if (p.startsWith('/app/clients')) {
     head = html`<${Header} kicker="Stage 5 of 5" title="Clients" />`;
     body = html`<${Clients} toast=${setToast} />`;
@@ -735,6 +782,13 @@ function demo(path) {
     { title: 'Contact', fields: [{ id: 'f1', label: 'Phone', type: 'phone', value: '(615) 555-0102' }, { id: 'f2', label: 'Email', type: 'email', value: 'client@example.com' }, { id: 'f3', label: 'Birthday', type: 'date', value: '' }, { id: 'f4', label: 'Source', type: 'select', choices: ['Website', 'Referral'], value: 'Website' }] },
     { title: 'Lease', fields: [{ id: 'f5', label: 'Community', type: 'prop', value: 'Demo Flats' }, { id: 'f6', label: 'Unit #', type: 'text', value: '208' }, { id: 'f7', label: 'Lease rate', type: 'currency', value: 1720 }, { id: 'f8', label: 'Move-in', type: 'date', value: '2027-01-02' }, { id: 'f9', label: 'Lease end', type: 'ro', value: '2028-01-01' }, { id: 'f10', label: 'Entered in Ambivo', type: 'checkbox', value: false }] },
     { title: 'Notes', fields: [{ id: 'f11', label: 'Notes', type: 'long', value: 'Has a dog named Biscuit.' }] } ] });
+  if (path === 'communities') return Promise.resolve({ communities: [{ id: 'recQ0000000000001', name: 'Demo Flats', hood: 'Germantown', rent: '$1,450–$2,600', status: 'Contracted', special: '6 weeks free on 13 months', pet: true, second: false, leases: 3 }, { id: 'recQ0000000000002', name: 'Example Yards', hood: 'The Gulch', rent: '$1,800–$3,900', status: 'Does Not Pay', special: '', pet: true, second: true, leases: 0 }] });
+  if (/^communities\/rec/.test(path)) return Promise.resolve({ id: 'recQ0000000000001', name: 'Demo Flats', links: { map: 'https://maps.google.com', drive: 'https://drive.google.com' }, photos: [],
+    plans: [{ id: 'p1', name: 'A1', beds: '1 Bed', baths: 1, sqft: 702, sqftMax: '', rent: 1450, checked: '2026-11-30', active: true, img: '', folder: 'https://drive.google.com' }, { id: 'p2', name: 'B2', beds: '2 Bed', baths: 2, sqft: 1040, sqftMax: 1100, rent: 1795, checked: '2026-11-30', active: true, img: '', folder: '' }],
+    sections: [{ title: 'Overview', fields: [{ id: 'a', label: 'Neighborhood', type: 'select', choices: ['Germantown'], value: 'Germantown' }, { id: 'b', label: 'Address', type: 'address', value: '100 Example St, Nashville, TN' }, { id: 'c', label: 'Website', type: 'url', value: 'https://example.com' }, { id: 'd', label: 'Unit types', type: 'multi', value: 'Studio, 1 Bed, 2 Bed' }] },
+      { title: 'Leasing office', fields: [{ id: 'e', label: 'Phone', type: 'phone', value: '(615) 555-0199' }, { id: 'f', label: 'Email', type: 'email', value: 'leasing@example.com' }] },
+      { title: 'Specials', fields: [{ id: 'g', label: 'Current specials', type: 'long', value: '6 weeks free on 13 months' }] },
+      { title: 'Deal', fields: [{ id: 'h', label: 'Contract status', type: 'select', choices: ['Contracted', 'Does Not Pay'], value: 'Contracted' }, { id: 'i', label: 'Fee %', type: 'percent', value: 50 }, { id: 'j', label: 'Total commission', type: 'romoney', value: 2400 }] } ] });
   if (path.startsWith('props')) return Promise.resolve({ props: [{ id: 'recQ0000000000001', name: 'Demo Flats' }] });
   if (path === 'leased') return Promise.resolve({
     applied: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', link: 'https://example.com/apply', units: [{ id: 'recM0000000000001', name: 'Eleven North #412' }] }],
