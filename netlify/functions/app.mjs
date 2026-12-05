@@ -22,8 +22,9 @@ const L = {
   fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS', applyingUnit: 'flda2rToWgDFKwGvt', appLink: 'fldKFCUShzZJWWxcL', leasedUnit: 'fldLNC9rM1OG1SPTY',
 };
 const TO = { name: 'fldVeQVvrSnykcFkd', lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', units: 'fld3qqlX67T2jka7b', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', reaction: 'fldtwF8j7bwgPWzUM', why: 'flduDIQBUDodfY4bA', email: 'fld3H8yby0igBoNM7', isToday: 'fld5nM274GJo2Z8k3', reqEmail: 'fld7ygGV9ewf7oonZ' };
-const XT = { title: 'fldhLc6XiNFewvO30', kind: 'fldGFhdJp0acj7i3D', message: 'fldfTL89xYGcYK5on', phone: 'fld2Nb585oUJ8i8tZ', status: 'fld9LGOIdTbDIXCpA', drafted: 'fldure2Tl6xaMJ5QL' };
-const CLI = { table: 'tblV7vsvI9px99po8', name: 'fldUIQNsdpg07HQX8', unit: 'fldg3vNvc4FVcHnav', rate: 'fldwUXwNpTlarhHhQ', term: 'fldgUU6VECR6DawA1', moveIn: 'fld8ShckmJ7FtOPFI', signed: 'fldkgB4ZsUvhnDY38', ambivo: 'fldffpeJZHVnyh76q', created: 'fldhWzU5ImsDs2NNC', nonPay: 'fldgbj5EBWh0Tgl0i', prop: 'fldzuG3kjazFFqApw', lUnit: 'flduY2Od1vLZpd8r4', lRent: 'fld53fIL3ChU9NLGK', lComm: 'fldcBNiziZZFd3bRH' };
+const XT = { client: 'fldlCRPlcGAiNHtiz', title: 'fldhLc6XiNFewvO30', kind: 'fldGFhdJp0acj7i3D', message: 'fldfTL89xYGcYK5on', phone: 'fld2Nb585oUJ8i8tZ', status: 'fld9LGOIdTbDIXCpA', drafted: 'fldure2Tl6xaMJ5QL' };
+const CLI = { table: 'tblV7vsvI9px99po8', name: 'fldUIQNsdpg07HQX8', unit: 'fldg3vNvc4FVcHnav', rate: 'fldwUXwNpTlarhHhQ', term: 'fldgUU6VECR6DawA1', moveIn: 'fld8ShckmJ7FtOPFI', signed: 'fldkgB4ZsUvhnDY38', ambivo: 'fldffpeJZHVnyh76q', created: 'fldhWzU5ImsDs2NNC', nonPay: 'fldgbj5EBWh0Tgl0i', prop: 'fldzuG3kjazFFqApw', lUnit: 'flduY2Od1vLZpd8r4', lRent: 'fld53fIL3ChU9NLGK', lComm: 'fldcBNiziZZFd3bRH', waiting: 'fldrBi1ruGJy8ti5I', done: 'fldrD9NLl8euOj9rw', stage: 'fldOK2yRLLri2lNed', end: 'fldNaEPTesknTe61F', notice: 'fldAkxbrM70Eu5eam', renew: 'fldcyHdjK2I5K6Awp' };
+const ME = { table: 'tbl8LWI09zUXBjIY8', file: 'fldFTm1jFrH3NHv4z', link: 'fldYyQ5nrRT4aXS8j', taken: 'fldeD5vm7iCY7DjDv', property: 'fldRlYnDRG8h5GZuT', note: 'fldmK2h92tl80feh3' };
 const CO = { table: 'tbl7otAeGnN4AN0LY', entry: 'fldXkfhmZaYXhakOn', type: 'fldS1PV1PUOac7k2K', amount: 'fldzRkQmf6nMkU88E', clients: 'fldff1KgeEPppGZ5q', clientName: 'fldIJgozDhrQVvz4a', community: 'fldl2j7CUwqOtfGkf' };
 const PROPS = { table: 'tbl2bUzKCNZjJOssd', name: 'fldjc93udqKVZKHum' };
 const SET = { table: 'tblU3r8KZqHSGGAZe', key: 'fldF283ewnjwL1zsP', value: 'flddw7GLqdhxcjYJr' };
@@ -479,6 +480,7 @@ async function leasedPage() {
 }
 async function clientAct(req, id) {
   const b = await req.json().catch(() => ({}));
+  if (b.action === 'renew' || b.action === 'done') return await clientsMore(req, id, b);
   const cur = await at(`${CLI.table}/${id}?returnFieldsByFieldId=true`);
   const who = cur.fields[CLI.name] || 'Client';
   const fields = {};
@@ -505,6 +507,60 @@ async function commAct(req, id) {
   const c = await at(`${CLI.table}/${b.clientId}?returnFieldsByFieldId=true`);
   await at(`${CO.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [CO.clients]: [b.clientId] } }) });
   return json({ ok: true, said: `Linked ${c.fields[CLI.name] || 'client'}` });
+}
+
+// ---------- Clients (stage 5) ----------
+const RENEW = ['Renewing', 'Search Again', 'Leaving Nashville', 'Realtor'];
+const fmtDay = (v) => { const s0 = String(Array.isArray(v) ? v[0] || '' : v || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(s0)) return ''; const [y, mo, d] = s0.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }); };
+async function clientsPage() {
+  const [clients, texts, media] = await Promise.all([
+    all(CLI.table, [CLI.name, CLI.waiting, CLI.done, CLI.stage, CLI.end, CLI.notice, CLI.renew, CLI.prop, CLI.lComm, CLI.lUnit, CLI.moveIn, CLI.unit], "OR(AND({Waiting On Me}!='',NOT({Done Today})),AND(LEFT({Lifecycle Stage}&'',1)='5',{Renewing?}=''))"),
+    all(T.texts, [XT.title, XT.kind, XT.message, XT.phone, XT.status, XT.drafted, XT.client], "AND({Status}='Pending',{Kind}!='Post-tour')"),
+    all(ME.table, [ME.file, ME.link, ME.taken, ME.note], "{Status}='Needs Property'"),
+  ]);
+  const extra = [...new Set(texts.flatMap((x) => ids(x.fields[XT.client])))].filter((id) => !clients.some((c) => c.id === id)).slice(0, 80);
+  const more = extra.length ? await all(CLI.table, [CLI.name, CLI.prop, CLI.lComm, CLI.lUnit, CLI.moveIn, CLI.unit, CLI.end], byIds(extra)) : [];
+  const allC = clients.concat(more);
+  const propIds = [...new Set(allC.flatMap((c) => ids(c.fields[CLI.prop])))].slice(0, 90);
+  const props = propIds.length ? await all(PROPS.table, [PROPS.name], byIds(propIds)) : [];
+  const pName = Object.fromEntries(props.map((p) => [p.id, p.fields[PROPS.name] || '']));
+  const comm = (f) => ids(f[CLI.prop]).map((id) => pName[id]).filter(Boolean).join(', ') || txtv(f[CLI.lComm]);
+  const info = (c) => { const f = c.fields; return { id: c.id, name: f[CLI.name] || 'Client', community: comm(f), unit: f[CLI.unit] || txtv(f[CLI.lUnit]), moveIn: fmtDay(f[CLI.moveIn]), end: fmtDay(f[CLI.end]) }; };
+  const byId = Object.fromEntries(allC.map((c) => [c.id, info(c)]));
+  return json({
+    texts: texts.sort((a, b) => String(a.fields[XT.drafted] || '').localeCompare(String(b.fields[XT.drafted] || ''))).map((x) => ({ id: x.id, title: x.fields[XT.title] || '', kind: sel(x.fields[XT.kind]), drafted: String(x.fields[XT.drafted] || '').slice(0, 10), phone: x.fields[XT.phone] || '', message: x.fields[XT.message] || '', client: byId[ids(x.fields[XT.client])[0]] || null })),
+    renew: clients.filter((c) => String(txtv(c.fields[CLI.stage])).startsWith('5') && !sel(c.fields[CLI.renew])).map((c) => ({ ...info(c), notice: fmtDay(c.fields[CLI.notice]) })),
+    waiting: clients.filter((c) => c.fields[CLI.waiting] && !c.fields[CLI.done]).map((c) => ({ ...info(c), waiting: txtv(c.fields[CLI.waiting]) })),
+    media: media.slice(0, 40).map((m) => ({ id: m.id, file: m.fields[ME.file] || 'Photo', link: m.fields[ME.link] || '', sub: [m.fields[ME.taken] ? new Date(m.fields[ME.taken]).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '', m.fields[ME.note]].filter(Boolean).join(' · ') })),
+    mediaTotal: media.length,
+  });
+}
+async function propSearch(q) {
+  const t = String(q || '').trim().toLowerCase().replace(/["\\]/g, '').slice(0, 40);
+  if (t.length < 2) return json({ props: [] });
+  const r = await all(PROPS.table, [PROPS.name], `FIND("${t}",LOWER({Property}&''))`).catch(() => []);
+  return json({ props: r.slice(0, 8).map((p) => ({ id: p.id, name: p.fields[PROPS.name] || '' })) });
+}
+async function clientsMore(req, id, b) {
+  const cur = await at(`${CLI.table}/${id}?returnFieldsByFieldId=true`);
+  const who = cur.fields[CLI.name] || 'Client';
+  if (b.action === 'renew') {
+    if (!RENEW.includes(b.value)) return json({ error: 'bad choice' }, 400);
+    await at(`${CLI.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [CLI.renew]: b.value }, typecast: true }) });
+    return json({ ok: true, said: `${who}: ${b.value}` });
+  }
+  if (b.action === 'done') {
+    await at(`${CLI.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [CLI.done]: true } }) });
+    return json({ ok: true, said: `${who}: done today` });
+  }
+  return null;
+}
+async function mediaAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  if (!REC.test(String(b.propId || ''))) return json({ error: 'pick a community' }, 400);
+  const p = await at(`${PROPS.table}/${b.propId}?returnFieldsByFieldId=true`);
+  await at(`${ME.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [ME.property]: [b.propId] } }) });
+  return json({ ok: true, said: `Filed to ${p.fields[PROPS.name] || 'community'}` });
 }
 
 // ---------- push alerts ----------
@@ -539,6 +595,10 @@ export default async (req) => {
     if (path === 'searching') return await searching();
     if (path === 'tours') return await toursPage();
     if (path === 'leased') return await leasedPage();
+    if (path === 'clients') return await clientsPage();
+    if (path === 'props') return await propSearch(new URL(req.url).searchParams.get('q'));
+    const me = path.match(/^media\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (me && req.method === 'POST') return await mediaAct(req, me[1]);
     const cm = path.match(/^clients\/(rec[A-Za-z0-9]{14})\/act$/);
     if (cm && req.method === 'POST') return await clientAct(req, cm[1]);
     const om = path.match(/^commission\/(rec[A-Za-z0-9]{14})\/act$/);
