@@ -3,6 +3,10 @@
 # 302 (temporary) on purpose: at full launch these lines are removed and nashapts.com serves the whole site.
 # (www.nashapts.com is a domain alias, so Netlify sends it to nashapts.com first.)
 https://nashapts.com/s/*          /s/index.html          200!
+# Dashboard app (Dec 4, 2026): its files, then every /app path serves the one app page.
+https://nashapts.com/app/assets/* /app/assets/:splat    200!
+https://nashapts.com/app          /app/index.html        200!
+https://nashapts.com/app/*        /app/index.html        200!
 https://nashapts.com/api/*        /api/:splat            200!
 https://nashapts.com/vendor/*     /vendor/:splat         200!
 https://nashapts.com/assets/*     /assets/:splat         200!
@@ -28,3 +32,6 @@ https://nashapts.com/*            https://findyournashvilleapartment.com/:splat 
 
 # Client shortlist pages: /s/<code> all serve one static page; its script loads the client's data from /api/shortlist.
 /s/*                 /s/index.html        200
+/app/assets/*        /app/assets/:splat   200
+/app                 /app/index.html      200
+/app/*               /app/index.html      200
