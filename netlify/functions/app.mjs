@@ -908,6 +908,84 @@ async function todoAct(req) {
   }
 }
 
+// ---------- Quick Add ----------
+const QL = { name: 'fld8u0JKJLcMhderA', phone: 'fldtRo2SjPbIibgGk', email: 'fldCzvgWkQEQf1atN', source: 'fldP39bWeIU44nLpE', sourceDetail: 'fldMjd7zhZgT4GGyS', brand: 'fldgBsiIAgGtaCQaZ', stage: 'fldKXV3q24rzwO6x3', budget: 'fldpI0P4GxnR52Kqx', beds: 'fldpScpv9R8EnJUBb', areas: 'fldFwY81PiYQdkzrt', from: 'fldMiQI05pPW2v6xG', by: 'fldqBLNGxd65QMwjY', dogs: 'fldXLO2mHle5ZlOe4', cats: 'fldn9xF4h0zT59m5t', employer: 'fldLdn9Onhs4Tl9gO', occupation: 'fldVryM1YPGw1iNQa', notes: 'fld6tt7iHiCTlO4cB', skipWelcome: 'fld0kuvrgh4Z4pxU1', log: 'fldBR7XEnlJwRKED2', nextFollow: 'fld5gQLuiJ9wiPNzY', created: 'fldvIJQneIopCybh4' };
+const QT = { client: 'fldfDfGFk8c2KuEPN', units: 'fld3qqlX67T2jka7b', community: 'fld6mQV45iIiFrslP', communityName: 'fld2CAQt7g9XWrdpH', otherUnits: 'fldSXlUzYV2ZwC69m', time: 'fldqa2mfYZ2vrEn1d', backup: 'fldg2IjIk6KPKfqhQ', type: 'fldI2HiG9r26NyYp3', notes: 'fldxWjtuoYqtIrOTu', email: 'fld3H8yby0igBoNM7' };
+const QU = { lead: 'fld2PdN7hzYqUtkDr', propName: 'fldafi1CFErrbbe8y', unit: 'fldhAvZ9NDPkFusDT', plan: 'fldIz3X4P4ucspF45', rent: 'fldWCP1DDmBke2pz4', status: 'fldTvEsHsqGhStYMJ', prop: 'fldDDNySh6kX7F5ZY' };
+const QA_SOURCES = ['Facebook Marketplace', 'Craigslist', 'Website', 'Instagram', 'Recruiter Referral', 'Past Client Referral', 'Referral', 'Corporate / Relocation', 'Facebook Group', 'Google Maps', 'BNA', 'Networking', 'Reddit', 'Tik Tok'];
+const QA_BRANDS = ['Nashville Apartment Locator', 'Best Nashville Apartments'];
+const QA_STAGES = ['New', 'Reaching Out', 'Call Scheduled', 'Searching', 'Touring', 'Applied', 'Nurture'];
+const QA_BEDS = ['Studio', '1 Bedroom', '2 Bedrooms', '3 Bedrooms'];
+const QA_TOUR = ['With Andres', 'Client tours alone', 'Andres tours for client', 'Virtual'];
+async function qaLead(req) {
+  const b = await req.json().catch(() => ({}));
+  const name = String(b.name || '').trim().slice(0, 120); const phone = String(b.phone || '').trim().slice(0, 40); const email = String(b.email || '').trim().slice(0, 200);
+  if (!name || (!phone && !email)) return json({ error: 'Name plus a phone or email, please.' }, 400);
+  const hello = ['Hello text', 'Hello + search review link'].includes(b.hello) ? b.hello : '';
+  const ten = phone.replace(/\D/g, '').slice(-10); const message = String(b.message || '').trim().slice(0, 1200);
+  if (hello && ten.length !== 10) return json({ error: 'The hello text needs a 10-digit phone number.' }, 400);
+  if (hello && !message) return json({ error: 'The hello text is empty.' }, 400);
+  const f = { [QL.name]: name, [QL.source]: QA_SOURCES.includes(b.source) ? b.source : 'Facebook Marketplace', [QL.brand]: QA_BRANDS.includes(b.brand) ? b.brand : QA_BRANDS[0], [QL.stage]: QA_STAGES.includes(b.stage) ? b.stage : 'New' };
+  if (phone) f[QL.phone] = phone; if (email) f[QL.email] = email;
+  if (String(b.detail || '').trim()) f[QL.sourceDetail] = String(b.detail).trim().slice(0, 300);
+  if (!b.welcome || hello) f[QL.skipWelcome] = true;
+  if (Number(b.budget) > 0) f[QL.budget] = Number(b.budget);
+  if (QA_BEDS.includes(b.beds)) f[QL.beds] = b.beds;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(b.from || '')) f[QL.from] = b.from; if (/^\d{4}-\d{2}-\d{2}$/.test(b.by || '')) f[QL.by] = b.by;
+  if (Array.isArray(b.areas) && b.areas.length) f[QL.areas] = b.areas.map(String).slice(0, 25);
+  if (b.dogs !== '' && b.dogs != null) f[QL.dogs] = Number(b.dogs) || 0; if (b.cats !== '' && b.cats != null) f[QL.cats] = Number(b.cats) || 0;
+  if (String(b.employer || '').trim()) f[QL.employer] = String(b.employer).trim().slice(0, 200);
+  if (String(b.job || '').trim()) f[QL.occupation] = String(b.job).trim().slice(0, 200);
+  if (String(b.notes || '').trim()) f[QL.notes] = String(b.notes).trim().slice(0, 5000);
+  if (hello === 'Hello + search review link') f[QL.nextFollow] = ctDate(3);
+  const cr = await at(T.leads, { method: 'POST', body: JSON.stringify({ records: [{ fields: f }], typecast: true }) });
+  const id = cr.records[0].id; let note = '';
+  if (hello) {
+    let ok = false;
+    try { const r = await fetch(await setting('text_hook'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: '+1' + ten, message, name, kind: hello === 'Hello + search review link' ? 'Quick Add hello + search review link' : 'Quick Add hello' }) }); ok = r.ok; } catch { ok = false; }
+    const line = ok ? `${stamp()} · Texted from Quick Add (${hello}): "${message.slice(0, 80)}${message.length > 80 ? '…' : ''}"` : `${stamp()} · Quick Add hello text did NOT go out — text them yourself`;
+    await at(`${T.leads}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [QL.log]: line } }) }).catch(() => {});
+    if (!ok) note = ' · the text did not go out, text them from your phone';
+  }
+  return json({ ok: true, id, said: (hello ? `${name} added — texting them now` : b.welcome ? `${name} added — welcome text goes out in texting hours` : `${name} added (no text)`) + note });
+}
+async function qaLeads(q) {
+  const t = String(q || '').trim().toLowerCase().replace(/["\\]/g, '').slice(0, 40); const dg = t.replace(/\D/g, '');
+  const formula = t ? `OR(FIND("${t}",LOWER({Name}&'')),${dg.length >= 3 ? `FIND("${dg}",{Phone Digits}&'')` : 'FALSE()'})` : `OR({Stage}='Touring',{Stage}='Searching',{Stage}='Applied',{Stage}='Call Scheduled')`;
+  const rows = await all(T.leads, [QL.name, QL.stage, QL.created], formula).catch(() => []);
+  const rank = (s0) => { const i = ['Touring', 'Searching', 'Applied', 'Call Scheduled', 'Reaching Out', 'New', 'Re-engaged', 'Nurture'].indexOf(s0); return i < 0 ? 99 : i; };
+  return json({ leads: rows.sort((a, b) => rank(sel(a.fields[QL.stage])) - rank(sel(b.fields[QL.stage])) || String(b.fields[QL.created] || '').localeCompare(String(a.fields[QL.created] || ''))).slice(0, t ? 10 : 8).map((r) => ({ id: r.id, name: r.fields[QL.name] || '', stage: sel(r.fields[QL.stage]) })) });
+}
+async function qaUnits(leadId) {
+  if (!REC.test(String(leadId || ''))) return json({ groups: [] });
+  const l = await at(`${T.leads}/${leadId}?returnFieldsByFieldId=true`);
+  const mids = ids(l.fields['fld0c1mCwKNnltqUt']).slice(0, 150);
+  const rows = [];
+  for (let i = 0; i < mids.length; i += 80) rows.push(...(await all(T.matches, [QU.propName, QU.unit, QU.plan, QU.rent, QU.status, QU.prop], byIds(mids.slice(i, i + 80)))));
+  const order = ['Loved', 'Liked', 'Sent', 'Found', '', 'Not for me', 'Skipped'];
+  const g = {};
+  rows.forEach((u) => { const f = u.fields; const name = f[QU.propName] || 'Unknown'; const k = name.toLowerCase(); (g[k] = g[k] || { name, propId: ids(f[QU.prop])[0] || '', items: [] }).items.push({ id: u.id, unit: f[QU.unit] || '', plan: f[QU.plan] || '', rent: f[QU.rent] || '', status: sel(f[QU.status]) }); });
+  const best = (x) => Math.min(...x.items.map((u) => order.indexOf(u.status)));
+  return json({ groups: Object.values(g).map((x) => ({ ...x, items: x.items.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status)) })).sort((a, b) => best(a) - best(b) || a.name.localeCompare(b.name)) });
+}
+async function qaTour(req) {
+  const b = await req.json().catch(() => ({}));
+  if (!REC.test(String(b.leadId || ''))) return json({ error: 'Pick the lead first.' }, 400);
+  const units = (Array.isArray(b.units) ? b.units : []).filter((x) => REC.test(x)).slice(0, 20);
+  const propId = REC.test(String(b.propId || '')) ? b.propId : ''; const cname = String(b.name || '').trim().slice(0, 120);
+  if (!units.length && !propId && !cname) return json({ error: 'Pick units, a community, or type the community name.' }, 400);
+  if (Number.isNaN(Date.parse(String(b.iso || '')))) return json({ error: 'Add the ideal tour time.' }, 400);
+  const f = { [QT.client]: [b.leadId], [QT.time]: new Date(b.iso).toISOString(), [QT.type]: QA_TOUR.includes(b.type) ? b.type : 'With Andres' };
+  if (units.length) f[QT.units] = units; else if (propId) f[QT.community] = [propId];
+  if (!units.length && !propId && cname) f[QT.communityName] = cname;
+  if (String(b.other || '').trim()) f[QT.otherUnits] = String(b.other).trim().slice(0, 200);
+  if (String(b.backup || '').trim()) f[QT.backup] = String(b.backup).trim().slice(0, 200);
+  if (String(b.notes || '').trim()) f[QT.notes] = String(b.notes).trim().slice(0, 2000);
+  if (String(b.email || '').includes('@')) f[QT.email] = String(b.email).trim().slice(0, 200);
+  await at(T.tours, { method: 'POST', body: JSON.stringify({ records: [{ fields: f }], typecast: true }) });
+  return json({ ok: true, said: `Tour added — the request gets drafted in Gmail` });
+}
+
 // ---------- push alerts ----------
 async function subscribe(req) {
   const b = await req.json().catch(() => ({}));
@@ -945,6 +1023,10 @@ export default async (req) => {
     if (path === 'communities') return await communityList();
     if (path === 'posts') return await postQueue();
     if (path === 'todos') return await todos();
+    if (path === 'quickadd/lead' && req.method === 'POST') return await qaLead(req);
+    if (path === 'quickadd/tour' && req.method === 'POST') return await qaTour(req);
+    if (path === 'quickadd/leads') return await qaLeads(new URL(req.url).searchParams.get('q'));
+    if (path === 'quickadd/units') return await qaUnits(new URL(req.url).searchParams.get('lead'));
     if (path === 'todos/act' && req.method === 'POST') return await todoAct(req);
     if (path === 'posts/bulk' && req.method === 'POST') return await postBulk(req);
     if (path === 'posts/leads') return await postLeads(new URL(req.url).searchParams.get('q'));
