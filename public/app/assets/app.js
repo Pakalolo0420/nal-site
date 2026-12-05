@@ -101,6 +101,7 @@ function Alerts(props) {
   const [state, setState] = useState(pushOK() ? Notification.permission : 'na');
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (state === 'granted') pushOn(false).catch(() => {}); }, []);
+  if (state === 'granted') return html`<p class="clear" style="text-align:center;margin-top:18px"><button class="lnk" disabled=${busy} onClick=${async () => { setBusy(true); try { await pushOn(false); await api('push/test', {}); props.toast('Test alert sent. Lock your phone to see it.'); } catch (e) { props.toast('Test failed: ' + e.message); } setBusy(false); }}>Send a test alert</button></p>`;
   if (state !== 'default') return null;
   const on = async () => {
     setBusy(true);
@@ -188,10 +189,11 @@ function MyDay(props) {
   return html`${head}<main>
     <div class="ring"><div class="rg" style=${`background:conic-gradient(var(--brass) ${pct * 3.6}deg, rgba(245,240,232,.1) 0)`}><i>${doneN}/${start}</i></div>
       <div class="t">${left ? `${left} thing${left === 1 ? '' : 's'} left` : 'All done ✓'}<small>${streak ? `${streak}-day streak` : 'Start a streak today'}</small></div></div>
-    <${Alerts} toast=${props.toast} />
+
     ${group('Lead flow', flow)}
     ${group('Business', biz, html`<a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></a>`)}
     ${n ? html`<${Link} class="nextup" href=${'/app/leads/' + n.id}><span class="av">${initials(n.name)}</span><span class="w"><span class="k">NEXT UP</span><b>${remind(n)}</b><small>${n.lastReply && /Texted back|Re-engaged/.test(n.reason) ? `"${n.lastReply}"` : n.reason}</small></span><span class="ar">›</span></${Link}>` : null}
+    <${Alerts} toast=${props.toast} />
   </main>`;
 }
 
