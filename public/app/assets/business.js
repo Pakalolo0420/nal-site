@@ -53,6 +53,27 @@ function QueueCard(props) {
       <div class="btns">${leads.map((l) => html`<button class="b" disabled=${props.busy} onClick=${() => { setTag(false); act({ action: 'tagLead', leadId: l.id }); }}>${l.name}</button>`)}${!leads.length ? html`<span class="meta">No leads to show.</span>` : null}</div></div>`}
   </div>`;
 }
+// ---------- Post code search (WN146): exact lookup, read-only ----------
+const isCode = (t) => /^[A-HJ-NP-Z]{2}\d{3}$/i.test(String(t || '').trim());
+function CodeHit(props) {
+  const code = String(props.code || '').trim().toUpperCase();
+  const [d, setD] = useState(null); const [err, setErr] = useState('');
+  useEffect(() => { setD(null); setErr(''); api('posts/code/' + code).then(setD).catch((e) => setErr(e.message)); }, [code]);
+  if (err) return html`<div class="err">${err}</div>`;
+  if (!d) return html`<div class="empty">Looking up ${code}…</div>`;
+  if (!d.post) return html`<div class="empty">No post with code ${code}</div>`;
+  const p = d.post; const live = p.status === 'Posted' || p.status === 'Renew Due';
+  return html`<div class="card" style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="pill g" style="margin:0">${code}</span>${PF_TAG(p.platform)}</div>
+    <div style="margin-top:8px">${p.communityId ? html`<${Link} class="nm" href=${'/app/communities/' + p.communityId}>${p.community || 'Community'} ›</${Link}>` : html`<b>${p.community || '(no community)'}</b>`}</div>
+    <div class="meta">${[p.unit ? 'Unit ' + p.unit : 'No unit #', p.rent ? '$' + Math.round(p.rent).toLocaleString() + '/mo' : '', p.beds === 'Studio' ? 'Studio' : p.beds ? p.beds + ' bed' : '', p.special].filter(Boolean).join(' · ')}</div>
+    <div class="meta" style="margin-top:2px"><span style=${live ? 'color:#BFE0CB;font-weight:600' : ''}>${p.status || 'No status'}</span>${p.posted ? ' · posted ' + shortDay(p.posted) : ''}${p.hood ? ' · ' + p.hood : ''}</div>
+    ${p.title && html`<div class="meta" style="margin-top:2px">${p.title}</div>`}
+    <div class="btns" style="margin-top:8px">${p.listing ? html`<a class="b p" href=${p.listing} target="_blank" rel="noreferrer">Open listing ↗</a>` : html`<span class="meta">No listing URL yet</span>`}</div>
+    <h3 class="meta" style="margin:12px 0 6px;text-transform:uppercase;letter-spacing:.14em;font-size:11px">Leads from this post (${p.leads.length})</h3>
+    ${p.leads.length ? p.leads.map((l) => html`<${Link} class="row" href=${'/app/leads/' + l.id}><span style="flex:1;min-width:0"><b>${l.name || 'Unnamed'}</b><small class="meta" style="display:block">${[l.stage, l.lastReplyAt ? 'replied ' + shortDay(String(l.lastReplyAt).slice(0, 10)) : 'no reply yet'].filter(Boolean).join(' · ')}</small>${l.lastReply ? html`<small class="meta" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">"${l.lastReply}"</small>` : null}</span><span class="ar">›</span></${Link}>`) : html`<p class="meta">No leads tagged to this post yet.</p>`}
+  </div>`;
+}
 // ---------- Post Queue: floor plan drawings, new post, winners ----------
 const LS_CHIP = { Drafted: 'Drafted', 'Fix requested': 'Fix requested · fixing…', Approved: 'Approved', 'Needs drawing': 'Needs drawing · drawing tonight', "Can't draw": "Can't draw" };
 function DrawingCard(props) {
@@ -143,7 +164,7 @@ function Winners(props) {
 }
 function PostQueue(props) {
   const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [tab, setTab] = useState(''); const [bulk, setBulk] = useState(''); const [breason, setBreason] = useState('');
-  const [dr, setDr] = useState(null); const [nonce, setNonce] = useState(0);
+  const [dr, setDr] = useState(null); const [nonce, setNonce] = useState(0); const [q, setQ] = useState(new URLSearchParams(location.search).get('code') || '');
   const load = () => Promise.all([api('posts').then((x) => { setD(x); setErr(''); }), api('posts/drawings').then((x) => setDr(x.plans)).catch(() => setDr([]))]).catch((e) => setErr(e.message)).then(() => setNonce((n) => n + 1));
   useEffect(load, []);
   const run = async (fn) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
@@ -151,10 +172,17 @@ function PostQueue(props) {
   const g = (st) => d.posts.filter((p) => p.stage === st);
   const review = g('suggested'); const t = tab || (review.length ? 'review' : 'queue');
   const live = { fbm: 0, cl: 0 }; d.posts.filter((p) => p.stage === 'live' || p.stage === 'renew').forEach((p) => { if (p.platform === 'Craigslist') live.cl++; else if (p.platform === 'Facebook Marketplace') live.fbm++; });
-  const grp = (title, list, hint) => html`<section class="sec"><h3>${title} (${list.length})</h3>${hint ? html`<p class="meta" style="margin:-4px 2px 8px">${hint}</p>` : null}${list.length ? list.map((r) => html`<${QueueCard} key=${r.id} r=${r} busy=${busy} run=${run} toast=${props.toast} err=${setErr} />`) : html`<p class="meta">None.</p>`}</section>`;
+  const grp = (title, list, hint) => !list.length ? html`<section class="sec" style="margin-top:10px"><h3 style="margin-bottom:0">${title} (0)</h3></section>` : html`<section class="sec"><h3>${title} (${list.length})</h3>${hint ? html`<p class="meta" style="margin:-4px 2px 8px">${hint}</p>` : null}${list.map((r) => html`<${QueueCard} key=${r.id} r=${r} busy=${busy} run=${run} toast=${props.toast} err=${setErr} />`)}</section>`;
+  const qt = q.trim().toLowerCase(); const code = isCode(q);
+  const found = qt && !code ? d.posts.filter((p) => [p.title, p.community, p.unit, p.hood].join(' ').toLowerCase().includes(qt)) : [];
+  const search = html`<input type="text" inputmode="search" enterkeyhint="search" autocapitalize="characters" placeholder="Search posts or a code like WN146" value=${q} onInput=${(e) => setQ(e.target.value)} style="margin:4px 0 10px" />`;
+  if (qt) return html`<main>${err && html`<div class="err">${err}</div>`}${search}
+    ${code ? html`<${CodeHit} code=${q} />` : found.length ? found.map((r) => html`<${QueueCard} key=${r.id} r=${r} busy=${busy} run=${run} toast=${props.toast} err=${setErr} />`) : html`<div class="empty">No posts match “${q.trim()}”.</div>`}
+    <button class="b" style="margin-top:6px" onClick=${() => setQ('')}>Clear search</button></main>`;
   return html`<main>
     ${err && html`<div class="err">${err}</div>`}
-    <div class="ring" style="margin:4px 0 10px"><div class="t" style="text-align:center">Live now: <b>${live.fbm}</b> Marketplace <small>(goal 8–10)</small></div><div class="t" style="text-align:center"><b>${live.cl}</b> Craigslist <small>(goal 3–4)</small></div></div>
+    ${search}
+    <div class="ring" style="margin:0 0 10px"><div class="t" style="text-align:center">Live now: <b>${live.fbm}</b> Marketplace <small>(goal 8–10)</small></div><div class="t" style="text-align:center"><b>${live.cl}</b> Craigslist <small>(goal 3–4)</small></div></div>
     <div class="seg" style="flex-wrap:wrap">${[['review', 'Review', review.length], ['drawings', 'Drawings', dr ? dr.filter((p) => p.status !== 'Fix requested').length : ''], ['queue', 'Queue', g('renew').length + g('ready').length + g('drafted').length], ['create', 'New post', ''], ['winners', 'Winners', '']].map(([k, l, n]) => html`<button style="flex:1 1 30%;font-size:13px" class=${t === k ? 'on' : ''} onClick=${() => setTab(k)}>${l}${n !== '' ? ' ' + n : ''}</button>`)}</div>
     ${t === 'review' && html`<div>
       ${review.length > 1 && html`<div class="btns" style="margin-bottom:10px">${bulk === '' ? html`<button class="b" onClick=${() => setBulk('accept')}>Accept all</button><button class="b" onClick=${() => setBulk('deny')}>Deny all</button>`
@@ -287,7 +315,7 @@ function QuickAdd(props) {
   const [l, setL] = useState(NEW_LEAD); const [more, setMore] = useState(false);
   const set = (k) => (e) => setL({ ...l, [k]: e.target.value });
   const msg = l.edited ? l.message : helloText(l.name, l.hello);
-  const addLead = async () => { setBusy(true); setErr(''); try { const r = await api('quickadd/lead', { ...l, message: msg }); props.toast(r.said); setLast({ id: r.id, name: l.name }); setT({ ...NEW_T, leadId: r.id, leadName: l.name }); setL(NEW_LEAD); setMore(false); } catch (e) { setErr(e.message); } setBusy(false); };
+  const addLead = async () => { if (isCode(l.name)) return; setBusy(true); setErr(''); try { const r = await api('quickadd/lead', { ...l, message: msg }); props.toast(r.said); setLast({ id: r.id, name: l.name }); setT({ ...NEW_T, leadId: r.id, leadName: l.name }); setL(NEW_LEAD); setMore(false); } catch (e) { setErr(e.message); } setBusy(false); };
   const NEW_T = { leadId: '', leadName: '', q: '', units: [], community: '', propId: '', propName: '', name: '', other: '', day: '', time: '', backup: '', type: 'With Andres', notes: '', email: '' };
   const [t, setT] = useState(NEW_T); const [leads, setLeads] = useState([]); const [groups, setGroups] = useState(null); const [pq, setPq] = useState(''); const [props2, setProps2] = useState([]); const [all, setAll] = useState(false);
   useEffect(() => { if (tab !== 'tour' || t.leadId) return; const h = setTimeout(() => api('quickadd/leads?q=' + encodeURIComponent(t.q)).then((x) => setLeads(x.leads)).catch(() => {}), 250); return () => clearTimeout(h); }, [tab, t.q, t.leadId]);
@@ -302,7 +330,8 @@ function QuickAdd(props) {
     ${last && html`<div class="card" style="margin-bottom:10px"><span class="meta">Added </span><${Link} class="lnk" href=${'/app/leads/' + last.id}>${last.name} ›</${Link}> <button class="lnk" onClick=${() => setTab('tour')}>Add a tour for them</button></div>`}
     ${tab === 'deal' && html`<${DealForm} toast=${props.toast} err=${setErr} />`}
     ${tab === 'lead' && html`<div class="card">
-      <input type="text" placeholder="Name" value=${l.name} onInput=${set('name')} />
+      <input type="text" placeholder="Name (or a post code like WN146)" value=${l.name} onInput=${set('name')} />
+      ${isCode(l.name) ? html`<div style="margin-top:10px"><${CodeHit} code=${l.name} /><button class="b" onClick=${() => setL({ ...l, name: '' })}>Clear</button></div>` : html`
       <div class="two" style="margin-top:8px"><input type="text" inputmode="tel" placeholder="Phone" value=${l.phone} onInput=${set('phone')} /><input type="email" placeholder="Email" value=${l.email} onInput=${set('email')} /></div>
       <p class="meta" style="margin:10px 0 4px">Source</p><${Chips} options=${QA_SOURCES} value=${l.source} onChange=${(v) => setL({ ...l, source: v })} />
       <input type="text" placeholder="Source detail (optional)" value=${l.detail} onInput=${set('detail')} />
@@ -319,12 +348,12 @@ function QuickAdd(props) {
         <p class="meta" style="margin:8px 0 4px">Areas</p><${Chips} multi=${true} options=${QA_AREAS} value=${l.areas} onChange=${(v) => setL({ ...l, areas: v })} />
         <div class="two"><input type="text" placeholder="Employer" value=${l.employer} onInput=${set('employer')} /><input type="text" placeholder="Job" value=${l.job} onInput=${set('job')} /></div>
         <textarea style="margin-top:8px" placeholder="Notes" value=${l.notes} onInput=${set('notes')}></textarea></div>`}
-      <div class="btns" style="margin-top:12px"><button class="b p" disabled=${busy || !l.name.trim() || (!l.phone.trim() && !l.email.trim())} onClick=${addLead}>${busy ? 'Adding…' : 'Add lead'}</button></div>
+      <div class="btns" style="margin-top:12px"><button class="b p" disabled=${busy || !l.name.trim() || (!l.phone.trim() && !l.email.trim())} onClick=${addLead}>${busy ? 'Adding…' : 'Add lead'}</button></div>`}
     </div>`}
     ${tab === 'tour' && html`<div class="card">
-      ${!t.leadId ? html`<input type="text" placeholder="Search lead by name or phone" value=${t.q} onInput=${(e) => setT({ ...t, q: e.target.value })} />
-        <p class="meta">${t.q ? 'Matches' : 'Touring and searching leads'}</p>
-        <div class="btns">${leads.map((x) => html`<button class="b" onClick=${() => setT({ ...t, leadId: x.id, leadName: x.name, q: '' })}>${x.name}<span class="meta" style="margin-left:6px">${x.stage}</span></button>`)}</div>`
+      ${!t.leadId ? html`<input type="text" placeholder="Search lead by name, phone or post code" value=${t.q} onInput=${(e) => setT({ ...t, q: e.target.value })} />
+        ${isCode(t.q) ? html`<div style="margin-top:10px"><${CodeHit} code=${t.q} /><button class="b" onClick=${() => setT({ ...t, q: '' })}>Clear</button></div>` : html`<p class="meta">${t.q ? 'Matches' : 'Touring and searching leads'}</p>
+        <div class="btns">${leads.map((x) => html`<button class="b" onClick=${() => setT({ ...t, leadId: x.id, leadName: x.name, q: '' })}>${x.name}<span class="meta" style="margin-left:6px">${x.stage}</span></button>`)}</div>`}`
       : html`<div style="display:flex;justify-content:space-between;align-items:center"><b>${t.leadName}</b><button class="lnk" onClick=${() => setT(NEW_T)}>Change</button></div>
         <p class="meta" style="margin:10px 0 4px">Their units</p>
         ${groups === null ? html`<p class="meta">Loading…</p>` : !groups.length ? html`<p class="meta">No units on file. Pick a community below.</p>` : groups.filter((g) => vis(g).length).map((g) => html`<div style="margin-bottom:8px"><div class="meta"><b style="color:var(--cream)">${g.name}</b></div><div class="btns">${vis(g).map((u) => html`<button class=${'b' + (t.units.includes(u.id) ? ' on' : '')} style="min-height:38px;font-size:13px" onClick=${() => toggleUnit(u, g)}>#${u.unit || '—'} ${u.plan} ${u.rent ? '$' + Math.round(u.rent) : ''}${u.status ? ' · ' + u.status : ''}</button>`)}</div></div>`)}
