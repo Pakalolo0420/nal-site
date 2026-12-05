@@ -71,7 +71,7 @@ main{max-width:640px;margin:0 auto;padding:12px 14px}
 .reply{border-left:3px solid var(--brass);padding:6px 10px;margin:8px 0;font-size:14px;white-space:pre-wrap}
 .meta{font-size:12px;color:var(--mute)}
 .summary{font-size:13px;margin:6px 0;color:rgba(245,240,232,.85)}
-textarea,input[type=text],input[type=date],input[type=time]{width:100%;min-height:44px;border:1px solid rgba(245,240,232,.22);border-radius:12px;padding:10px 12px;background:rgba(245,240,232,.04);font-size:16px}
+textarea,input[type=text],input[type=email],input[type=url],input[type=date],input[type=time]{width:100%;min-height:44px;border:1px solid rgba(245,240,232,.22);border-radius:12px;padding:10px 12px;background:rgba(245,240,232,.04);font-size:16px}
 textarea{min-height:96px}
 .two{display:flex;gap:8px}.two>*{flex:1;min-width:0}
 .err{background:rgba(214,96,96,.14);color:#F0B4B4;border:1px solid rgba(214,96,96,.4);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px}
