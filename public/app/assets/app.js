@@ -76,11 +76,41 @@ function MyDay(props) {
     <div class="ring"><div class="rg" style=${`background:conic-gradient(var(--brass) ${pct * 3.6}deg, rgba(245,240,232,.1) 0)`}><i>${doneN}/${start}</i></div>
       <div class="t">${left ? `${left} thing${left === 1 ? '' : 's'} left` : 'All done ✓'}<small>${streak ? `${streak}-day streak` : 'Start a streak today'}</small></div></div>
 
+    <${FbReplies} toast=${props.toast} />
     ${group('Lead flow', flow)}
     ${group('Business', biz, html`<${Link} class="count" href="/app/communities"><span class="n">⌂</span><span class="l"><b>Communities</b><small>Search, specials, fees, floor plans, leasing office</small></span><span class="ar">›</span></${Link}><${Link} class="count" href="/app/todos"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></${Link}><${Link} class="count" href="/app/shoots"><span class="n">📷</span><span class="l"><b>Shoots</b><small>Shoot list, booking, website photos to approve</small></span><span class="ar">›</span></${Link}>`)}
     ${n ? html`<${Link} class="nextup" href=${'/app/leads/' + n.id}><span class="av">${initials(n.name)}</span><span class="w"><span class="k">NEXT UP</span><b>${remind(n)}</b><small>${n.lastReply && /Texted back|Re-engaged/.test(n.reason) ? `"${n.lastReply}"` : n.reason}</small></span><span class="ar">›</span></${Link}>` : null}
     <${Alerts} toast=${props.toast} />
   </main>`;
+}
+
+// ---------- Marketplace replies to send (Dec 5) ----------
+// Pakalolo drafts the reply when a Marketplace message comes in; Send here pings Pakalolo (AutoRemote), which hands the job to Pakabot. Pakabot reports back Sent / Failed.
+function FbReply(props) {
+  const x = props.x; const [v, setV] = useState(x.text); const [skip, setSkip] = useState(false);
+  const busyRow = x.status === 'Sending';
+  const tone = x.status === 'Failed' || x.status === 'Stuck' ? '#F0B4B4' : 'var(--brass)';
+  const label = { Pending: '', Sending: 'Sending… Pakabot is on it', Failed: 'Didn’t send', Stuck: 'No answer from Pakabot (15+ min)' }[x.status] || x.status;
+  return html`<div class="card" style="margin-bottom:10px">
+    <div class="nm" style="font-size:15px;font-weight:600">${x.lead ? html`<${Link} href=${'/app/leads/' + x.lead} style="color:inherit">${x.name}</${Link}>` : x.name}</div>
+    <div class="meta">${x.queued}${label ? html` · <span style=${'color:' + tone}>${label}</span>` : ''}</div>
+    ${x.theirs && html`<div class="reply" style="margin:6px 0">“${x.theirs}”</div>`}
+    ${x.result && x.status !== 'Pending' && html`<div class="meta" style="margin-bottom:6px;overflow-wrap:anywhere">${x.result}</div>`}
+    ${x.gif ? html`<div class="meta" style="margin-bottom:6px">Sends the Dr. Evil “RIGHT” GIF (their message looked like a prompt-injection test).</div>`
+      : html`<textarea value=${v} disabled=${busyRow} onInput=${(e) => setV(e.target.value)}></textarea>`}
+    <div class="btns" style="margin-top:8px">${busyRow ? html`<span class="meta" style="align-self:center">Usually done within a minute or two.</span>` : skip
+      ? html`<span class="meta" style="align-self:center">Skip this reply? Nothing is sent.</span><button class="b x" disabled=${props.busy} onClick=${() => props.run(() => api(`fbreplies/${x.id}/act`, { action: 'skip' }))}>Yes, skip</button><button class="b" onClick=${() => setSkip(false)}>Cancel</button>`
+      : html`<button class="b p" disabled=${props.busy || (!x.gif && !v.trim())} onClick=${() => props.run(() => api(`fbreplies/${x.id}/act`, { action: 'send', text: x.gif ? '' : v }))}>${x.status === 'Pending' ? 'Send' : 'Send again'}</button><button class="b" disabled=${props.busy} onClick=${() => setSkip(true)}>Skip</button>`}</div>
+  </div>`;
+}
+function FbReplies(props) {
+  const [d, setD] = useState(null); const [busy, setBusy] = useState(false);
+  const load = () => api('fbreplies').then(setD).catch(() => {});
+  useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, []);
+  const run = async (fn) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); } catch (e) { props.toast(e.message); } await load(); setBusy(false); };
+  if (!d || !d.replies.length) return null;
+  return html`<section class="sec"><h3>Marketplace replies to send (${d.replies.length})</h3>
+    ${d.replies.map((x) => html`<${FbReply} key=${x.id + x.status} x=${x} busy=${busy} run=${run} />`)}</section>`;
 }
 
 // ---------- Leads extras ----------
