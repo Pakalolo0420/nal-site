@@ -99,3 +99,8 @@ textarea{min-height:96px}
 .unit b{font-weight:600;font-size:14px}
 .unit .u2{display:flex;gap:14px;margin-top:6px}
 .lnk{background:none;border:0;padding:0;min-height:32px;font-size:12px;color:var(--brass2);text-decoration:underline;display:inline-flex;align-items:center}
+.frow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;border-bottom:1px solid var(--faint);padding:4px 0}
+.frow:last-child{border-bottom:0}
+.fl{font-size:13px;color:var(--mute);flex:none}
+.fv{text-align:right;font-size:14px;min-width:0;overflow-wrap:anywhere}
+select{min-height:40px;border:1px solid rgba(245,240,232,.22);border-radius:10px;background:var(--bg);padding:0 8px;font-size:14px;max-width:60%}
