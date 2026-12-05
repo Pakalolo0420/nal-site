@@ -85,6 +85,7 @@ function TourRow(props) {
   useEffect(() => { if (why === t.why) return; const h = setTimeout(() => props.act(t.id, { action: 'why', text: why }, true), 900); return () => clearTimeout(h); }, [why]);
   return html`<div class="unit on" style="opacity:1">
     <div class="u1"><div class="w"><b>${t.community}</b>${t.units ? html` <span class="meta">${t.units} unit${t.units === 1 ? '' : 's'}</span>` : null}</div><span class=${'pill ' + (t.status === 'Confirmed' ? 'g' : '')} style="margin:0;white-space:nowrap">${t.status === 'Confirmed' ? '✓ ' : ''}${t.status}</span></div>
+    ${t.reply ? html`<div class="meta" style=${'margin-top:4px;' + (/Replied \(check\)/.test(t.reply) ? 'color:#F0C98A' : '')}>✉ ${t.reply.replace(/^\S+ \S+ \S+ · /, '')}</div>` : null}
     ${t.time && !t.past && t.status === 'Request Sent' ? html`<div class="btns" style="margin-top:6px"><button class="b" disabled=${props.busy} onClick=${() => props.act(t.id, { action: 'confirmed' })}>✓ They confirmed</button></div>` : null}
     ${!t.time ? html`<${WhenPicker} label="Set tour and draft email" busy=${props.busy} onPick=${(iso) => props.act(t.id, { action: 'time', iso })} />` : html`<div class="meta" style="margin-top:4px">${t.when}</div>`}
     ${t.time && t.past && html`<div style="margin-top:8px"><div class="btns">${['Loved it', 'Maybe', 'Not for me'].map((r) => html`<button class=${'b' + (t.reaction === r ? ' on' : '')} disabled=${props.busy} onClick=${() => props.act(t.id, { action: 'react', r })}>${r}</button>`)}</div>
