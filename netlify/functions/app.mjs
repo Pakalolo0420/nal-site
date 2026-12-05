@@ -3,7 +3,7 @@
 // Data: Airtable stays the only store. These functions read and write through the AIRTABLE_TOKEN that already lives in
 // Netlify's environment; nothing is cached or copied. Only whitelisted fields leave the function.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { at, json } from '../lib/airtable.mjs';
+import { at, json, BASE } from '../lib/airtable.mjs';
 import { DEV, okEndpoint, publicKey, devices, send } from '../lib/push.mjs';
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '57667287146-hcb6chqpes323s3rmpv0pb66sr76lmpf.apps.googleusercontent.com';
@@ -999,6 +999,113 @@ async function dealCreate(req) {
   return json({ ok: true, said: status === 'Live' ? 'Deal is live on /nashville-apartment-deals for 14 days' : 'Deal saved as a draft' });
 }
 
+// ---------- Shoots: shoot list, booking a shoot, website photo approvals (ported from the Airtable Shoots page, Dec 5) ----------
+const SH = { table: 'tblupQSY9MV0eMuUo', shot: 'fldOxUGq8SjdRvVbO', shoot: 'fldekIzaoZBVQ3ZKJ', group: 'fldN4IYIgcWqJ1zml', goesOn: 'fldgoxSLwonRZrrP1', size: 'flde7G901i07WBFx0', what: 'fldY733giNIda7Con', best: 'fldwckf7MziPmupeA', who: 'fld9GWLFPENcgKxaZ', priority: 'fldu29GnADYU2nDun', rank: 'fldbTMSJDxv9brNqd', status: 'fldXEZV48Jor5Z7CD', rules: 'fldKl3Z51lPkBIj55', replaces: 'fldU01YCaN1I2kAh2', photo: 'fldqqHJrOht4u23XS', shotOn: 'fldfpn1sYxNhn6RSQ', area: 'fldjNHfCZLEffWseP', property: 'fldPXVlLbx0BjDZDn', request: 'fldEsP5mOHPL0nzLV' };
+const FRQ = { table: 'tblenMWXpCiiJC9fo', name: 'fldI4gcqB04gUqSM1', property: 'fld9l2iaKaAFGlvxP', type: 'fldxotNUKVYP4Zf8P', area: 'fldMPIfhjMDXTlAX5', minutes: 'fldk8hvKAAWCBxCiX', earliest: 'fld2uIC8BLT3GNCpf', latest: 'fldplSKA9nNNQEryE', priority: 'fldssUjjzjSrZq70l', status: 'fldQ9NHoQqYRUm8Yl', start: 'fldjP0VaYjlV1YsWH', notes: 'fldjhlMghM6VERUcm', shots: 'fldutQJHkRTATtoQ8' };
+const PKX = { table: 'tblEO4CowMIBEDCcg', photo: 'fldiZinlJ7y7gVsVY', property: 'fldyehrmWVIzyIOb6', area: 'fldjIWSQOATYvqzWO', room: 'fldBdvSAePONsoFJy', useFor: 'fldIW8uiylgalnRoB', status: 'fldS5WdqtTP7yEVzb', why: 'fldomXcoZiviRzkLS', spot: 'fldcv0XL2JdADYp58', alt: 'fld9bzDq3bkzTvZh8', proposal: 'fldYuorjZ3je6G63p', ok: 'fldykhOas24qCONIF', page: 'fld1UspKUGOTlumQt', placedOn: 'fldtyLdCjcuqLtSD9', fills: 'fldTM5Pid3abdK1bl' };
+const SHOT_STATUS = ['To shoot', 'Shot', 'Edited', 'Live', 'Skipped'];
+const WEB_SPOTS = ['Guide interior', 'Guide area photo', 'Guide banner', 'Deals listing'];
+const SPOT_NOT = 'Not for the website';
+const SHOOT_REGION = {
+  'Midtown / West Nashville': ['Downtown', 'The Gulch', 'Germantown', 'North Nashville', 'Midtown', 'The Nations', 'Sylvan Park', 'Hillsboro Village', '12South', 'Wedgewood-Houston', 'Bellevue', 'Music Row', 'SoBro', 'West Nashville', 'MetroCenter'],
+  'Green Hills / Belle Meade': ['Green Hills', 'Berry Hill', 'Belle Meade'],
+  'East Nashville': ['East Nashville', 'Donelson', 'Hermitage', 'Madison'],
+  'Rutherford / South Nashville': ['Antioch', 'Smyrna', 'Murfreesboro', 'South Nashville'],
+  'Williamson Co': ['Franklin', 'Brentwood', 'Spring Hill'],
+  'Sumner / Wilson': ['Hendersonville', 'Mt. Juliet', 'Gallatin'],
+};
+const selNames = (v) => (Array.isArray(v) ? v.map((x) => sel(x)).filter(Boolean) : []);
+function pickGroup(f) {
+  const uses = selNames(f[PKX.useFor]); const isWeb = uses.includes('Website'); const st = sel(f[PKX.status]); const spot = sel(f[PKX.spot]); const ok = !!f[PKX.ok];
+  if (st === 'On website') return 'live';
+  if (isWeb && st === 'Suggested' && ok) return 'waiting';
+  if (isWeb && st === 'Suggested' && spot && spot !== SPOT_NOT) return 'approve';
+  if (st === 'Suggested' && uses.some((u) => u !== 'Website') && (!isWeb || spot === SPOT_NOT)) return 'other';
+  return '';
+}
+async function shootsData() {
+  const [shots, frs, hoods, picks] = await Promise.all([
+    all(SH.table, Object.values(SH).filter((x) => x !== SH.table)),
+    all(FRQ.table, [FRQ.name, FRQ.status, FRQ.earliest, FRQ.latest, FRQ.start]),
+    all(NBX.table, [NBX.name]),
+    all(PKX.table, Object.values(PKX).filter((x) => x !== PKX.table)),
+  ]);
+  const hoodName = Object.fromEntries(hoods.map((h) => [h.id, h.fields[NBX.name] || '']));
+  const shotName = Object.fromEntries(shots.map((r) => [r.id, r.fields[SH.shot] || '']));
+  const livePicks = picks.filter((r) => pickGroup(r.fields));
+  const names = await propNames([...shots.flatMap((r) => ids(r.fields[SH.property])), ...livePicks.flatMap((r) => ids(r.fields[PKX.property]))]);
+  const reqs = frs.filter((r) => ['Open', 'Scheduled'].includes(sel(r.fields[FRQ.status]))).map((r) => ({ id: r.id, name: r.fields[FRQ.name] || '', status: sel(r.fields[FRQ.status]), earliest: r.fields[FRQ.earliest] || '', latest: r.fields[FRQ.latest] || '', start: r.fields[FRQ.start] || '' }));
+  return json({
+    shots: shots.map((r) => { const f = r.fields; const m = String(f[SH.shot] || '').match(/S(\d+)/);
+      return { id: r.id, num: m ? Number(m[1]) : 999, shot: f[SH.shot] || '', shoot: sel(f[SH.shoot]), group: sel(f[SH.group]), size: txtv(f[SH.size]), what: f[SH.what] || '', best: sel(f[SH.best]), who: sel(f[SH.who]), priority: sel(f[SH.priority]), rank: Number(f[SH.rank]) || 0,
+        status: sel(f[SH.status]) || 'To shoot', rules: txtv(f[SH.rules]), replaces: txtv(f[SH.replaces]), photos: (Array.isArray(f[SH.photo]) ? f[SH.photo] : []).map(att), shotOn: f[SH.shotOn] || '',
+        areas: ids(f[SH.area]).map((x) => hoodName[x]).filter(Boolean), props: ids(f[SH.property]).map((x) => ({ id: x, name: names[x] || '' })), reqs: ids(f[SH.request]) }; }),
+    reqs,
+    picks: livePicks.map((r) => { const f = r.fields; const ph = Array.isArray(f[PKX.photo]) ? f[PKX.photo][0] : null;
+      return { id: r.id, group: pickGroup(f), uses: selNames(f[PKX.useFor]).filter((u) => u !== 'Website').join(' · '), photo: ph ? att(ph) : null, area: ids(f[PKX.area]).map((x) => hoodName[x]).filter(Boolean).join(', '), room: sel(f[PKX.room]),
+        prop: ids(f[PKX.property]).map((x) => names[x]).filter(Boolean).join(', '), spot: sel(f[PKX.spot]), alt: txtv(f[PKX.alt]), proposal: txtv(f[PKX.proposal]), why: txtv(f[PKX.why]), shots: ids(f[PKX.fills]).map((x) => shotName[x]).filter(Boolean).join(', '),
+        page: txtv(f[PKX.page]), placedOn: f[PKX.placedOn] || '', ok: !!f[PKX.ok], status: sel(f[PKX.status]) }; }),
+  });
+}
+async function shotAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  if (!SHOT_STATUS.includes(b.status)) return json({ error: 'bad status' }, 400);
+  const fields = { [SH.status]: b.status };
+  if ('shotOn' in b) fields[SH.shotOn] = /^\d{4}-\d{2}-\d{2}$/.test(String(b.shotOn || '')) ? b.shotOn : null;
+  else if (b.status === 'Shot') fields[SH.shotOn] = ctToday();
+  await at(`${SH.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  return json({ ok: true });
+}
+// Photo upload straight into an attachment field (Airtable content API, ≤5 MB; the phone shrinks photos first).
+async function uploadPhoto(req, table, recId, fieldId) {
+  const b = await req.json().catch(() => ({}));
+  const type = String(b.type || ''); const file = String(b.b64 || '');
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(type)) return json({ error: 'Photos only (JPG, PNG, WebP or HEIC).' }, 400);
+  if (!file || file.length > 6_900_000) return json({ error: 'That photo is too big (5 MB max).' }, 400);
+  const filename = String(b.filename || 'photo.jpg').replace(/[^\w.\- ]/g, '').slice(0, 80) || 'photo.jpg';
+  const r = await fetch(`https://content.airtable.com/v0/${BASE}/${recId}/${fieldId}/uploadAttachment`, { method: 'POST', headers: { authorization: `Bearer ${process.env.AIRTABLE_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ contentType: type, file, filename }) });
+  if (!r.ok) return json({ error: `Upload failed (${r.status}).` }, 502);
+  return json({ ok: true, said: 'Photo added' });
+}
+async function bookShoot(req) {
+  const b = await req.json().catch(() => ({}));
+  const list = (Array.isArray(b.shots) ? b.shots : []).filter((x) => REC.test(x)).slice(0, 80);
+  const d = /^\d{4}-\d{2}-\d{2}$/;
+  if (!list.length || !d.test(String(b.early || '')) || !d.test(String(b.late || '')) || b.late < b.early) return json({ error: 'Pick the earliest and latest day.' }, 400);
+  const mins = Math.max(15, Math.min(600, Number(b.mins) || 60));
+  const recs = await all(SH.table, [SH.shot, SH.shoot, SH.best, SH.who, SH.size, SH.what, SH.priority, SH.area, SH.property, SH.status], byIds(list));
+  const shots = recs.filter((r) => sel(r.fields[SH.status]) === 'To shoot');
+  if (!shots.length) return json({ error: 'Nothing left to shoot here.' }, 400);
+  const shootName = sel(shots[0].fields[SH.shoot]); const photos = /^6 · /.test(shootName); const label = shootName.replace(/^\d+ · /, '');
+  const hoods = await all(NBX.table, [NBX.name]); const hoodName = Object.fromEntries(hoods.map((h) => [h.id, h.fields[NBX.name] || '']));
+  const propIds = [...new Set(shots.flatMap((r) => ids(r.fields[SH.property])))]; const names = await propNames(propIds);
+  const tally = {};
+  shots.forEach((r) => ids(r.fields[SH.area]).forEach((x) => { const n = String(hoodName[x] || '').toLowerCase(); const reg = Object.keys(SHOOT_REGION).find((k) => SHOOT_REGION[k].some((a) => a.toLowerCase() === n)) || 'Other'; tally[reg] = (tally[reg] || 0) + 1; }));
+  const region = Object.keys(tally).sort((a, c) => tally[c] - tally[a])[0] || 'Other';
+  const title = photos ? (propIds.length === 1 ? `Unit + guide photos – ${names[propIds[0]] || ''}` : `Apartment photos – ${propIds.length} communities`) : `Content shoot – ${label} (${shots.length} shot${shots.length === 1 ? '' : 's'})`;
+  const notes = `From the Shoots page (Shoot List). ${shots.length} shot${shots.length === 1 ? '' : 's'}:\n` + shots.map((r) => { const f = r.fields; const pn = ids(f[SH.property]).map((x) => names[x]).filter(Boolean);
+    return `• ${f[SH.shot] || ''}${sel(f[SH.best]) ? ' — ' + sel(f[SH.best]) : ''}${sel(f[SH.who]) ? ' · ' + sel(f[SH.who]) : ''}${txtv(f[SH.size]) ? ' · ' + txtv(f[SH.size]) : ''}${pn.length ? ' · ' + pn.join(', ') : ''}\n  ${String(f[SH.what] || '').replace(/\s+/g, ' ').slice(0, 160)}`; }).join('\n')
+    + "\nRules: no community names/logos/signage, nobody recognizable without their OK, Fair Housing (places, not people). Each shot's OKs + rules are in the Shoots page. Attach the pick to its Shoot List row (📷 Add photo).";
+  const f = { [FRQ.name]: title, [FRQ.type]: photos ? 'Photos / video' : 'Content shoot', [FRQ.status]: 'Open', [FRQ.earliest]: b.early, [FRQ.latest]: b.late, [FRQ.minutes]: mins,
+    [FRQ.priority]: shots.some((r) => ['Top 5', 'High'].includes(sel(r.fields[SH.priority]))) ? 'High' : 'Normal', [FRQ.area]: region, [FRQ.notes]: notes, [FRQ.shots]: shots.map((r) => r.id) };
+  if (propIds.length) f[FRQ.property] = propIds;
+  await at(FRQ.table, { method: 'POST', body: JSON.stringify({ records: [{ fields: f }], typecast: true }) });
+  return json({ ok: true, said: `Requested: ${label}. The Field Scheduler books it` });
+}
+async function pickAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const patch = (fields) => at(`${PKX.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  switch (b.action) {
+    case 'spot': if (!WEB_SPOTS.includes(b.spot)) return json({ error: 'bad spot' }, 400); await patch({ [PKX.spot]: b.spot }); return json({ ok: true, said: `Spot: ${b.spot}` });
+    case 'alt': await patch({ [PKX.alt]: String(b.alt || '').trim().slice(0, 500) }); return json({ ok: true, said: 'Alt text saved' });
+    case 'ok': await patch({ [PKX.ok]: !!b.on }); return json({ ok: true, said: b.on ? 'Approved · goes on the website at the next run' : 'Approval taken back' });
+    case 'notForWeb': await patch({ [PKX.spot]: SPOT_NOT, [PKX.ok]: false }); return json({ ok: true, said: 'Not for the website' });
+    case 'reject': await patch({ [PKX.status]: 'Rejected', [PKX.ok]: false }); return json({ ok: true, said: 'Photo rejected' });
+    case 'restore': { const out = { [PKX.ok]: !!b.ok }; out[PKX.spot] = b.spot && (WEB_SPOTS.includes(b.spot) || b.spot === SPOT_NOT) ? b.spot : null; if (['Suggested', 'In a post', 'On website'].includes(b.status)) out[PKX.status] = b.status; await patch(out); return json({ ok: true, said: 'Undone' }); }
+    default: return json({ error: 'bad action' }, 400);
+  }
+}
+
 // ---------- Business to-dos ----------
 const WDX = { table: 'tbltKnlgH35ab7jmP', diff: 'fldfthAR7kswSaH0b', prop: 'fldDCKlQsmNerW4UN', status: 'fldbCepxY7BbGjamX', draftId: 'fldpYh7k7reLMG2xV', to: 'fldChDBdcASLkDHgo', subject: 'fld0yHn1AQdp56E2I', sent: 'fldfQCclOnEyrjmR0', email: 'fldwh6LmGOs0k5PXs', emailSubject: 'fldOieIprbsd08H2F' };
 const PSX = { status: 'fldZnjOmutMi5Zyni', followUp: 'fldr9bbzAn0jgN9Bo', log: 'fldcfvFNGK0lVJQeG', phone: 'fldFoRrCgD1tt9zAD', email: 'fldn16abYExj6v4IG', area: 'fldIpfMc3Hdr5dQ34', manager: 'fldonH1b3cLTkSgDS' };
@@ -1024,7 +1131,7 @@ async function todos() {
   const leasing = [...groups.values()].map((rows) => { const f = rows[0].fields; return { id: rows[0].id, ids: rows.map((r) => r.id), community: pn[ids(f[WDX.prop])[0]] || txtv(f[WDX.subject]), to: txtv(f[WDX.to]), subject: f[WDX.emailSubject] || txtv(f[WDX.subject]), body: f[WDX.email] || '', qs: rows.map((r) => { const t = String(r.fields[WDX.diff] || ''); return t.split(' · ').slice(1).join(' · ') || t; }).filter(Boolean) }; })
     .sort((a, b) => Number(!a.to) - Number(!b.to) || a.subject.localeCompare(b.subject));
   return json({
-    web: picks.length, shoots: 'https://airtable.com/apptje1j6eTAYuPos/pagwzKG6TOjRhFxDy',
+    web: picks.length, shoots: '/app/shoots?p=web',
     errands: errands.sort((a, b) => String(a.fields[FRX.start]).localeCompare(String(b.fields[FRX.start]))).map((f) => ({ id: f.id, name: f.fields[FRX.name] || '', type: sel(f.fields[FRX.type]), when: when(f.fields[FRX.start]) })),
     flags: flags.map((p) => ({ id: p.id, title: p.fields[PO.title] || '', community: pn[ids(p.fields[PO.property])[0]] || '', status: sel(p.fields[PO.status]), flag: p.fields[FLAG] || '', url: p.fields['fldKpt58WnsaTE420'] || '' })),
     signups: signups.sort((a, b) => String(a.fields[PSX.followUp]).localeCompare(String(b.fields[PSX.followUp]))).map((p) => ({ id: p.id, name: p.fields[PROPS.name] || '', status: sel(p.fields[PSX.status]), due: p.fields[PSX.followUp] || '', last: String(p.fields[PSX.log] || '').split('\n')[0], phone: p.fields[PSX.phone] || '', email: p.fields[PSX.email] || '', area: sel(p.fields[PSX.area]), manager: p.fields[PSX.manager] || '' })),
@@ -1307,6 +1414,10 @@ export default async (req) => {
     if (path === 'clients/all') return await clientList();
     if (path === 'communities') return await communityList();
     if (path === 'posts') return await postQueue();
+    if (path === 'shoots') return await shootsData();
+    if (path === 'shoots/book' && req.method === 'POST') return await bookShoot(req);
+    { const m = path.match(/^shots\/(rec[A-Za-z0-9]{14})\/(act|photo)$/); if (m && req.method === 'POST') return m[2] === 'act' ? await shotAct(req, m[1]) : await uploadPhoto(req, SH.table, m[1], SH.photo); }
+    { const m = path.match(/^picks\/(rec[A-Za-z0-9]{14})\/act$/); if (m && req.method === 'POST') return await pickAct(req, m[1]); }
     if (path === 'deals/props') return await dealProps(new URL(req.url).searchParams.get('q'));
     if (path.startsWith('deals/prop/')) { const pid = path.split('/')[2]; if (!REC.test(pid)) return json({ error: 'bad id' }, 400); return await dealProp(pid); }
     if (path === 'deals' && req.method === 'POST') return await dealCreate(req);
