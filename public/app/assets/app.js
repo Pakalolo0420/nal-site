@@ -163,8 +163,8 @@ function MyDay(props) {
     { k: 'texts', l: 'Client texts to send', n: d.clientTexts, w: 'Clients', href: '/app/clients' },
   ];
   const biz = [
-    { k: 'review', l: 'Posts to review', n: d.review, w: 'Post Queue', href: AT + PAGES.pq },
-    { k: 'publish', l: 'Posts to publish', n: d.publish, w: 'Post Queue', href: AT + PAGES.pq },
+    { k: 'review', l: 'Posts to review', n: d.review, w: 'Post Queue', href: '/app/posts' },
+    { k: 'publish', l: 'Posts to publish', n: d.publish, w: 'Post Queue', href: '/app/posts' },
   ];
   const left = flow.concat(biz).reduce((s, x) => s + x.n, 0);
   // progress: compare against the first count seen today (kept on this phone only)
@@ -576,6 +576,87 @@ function RecordPage(props) {
   </main>`;
 }
 
+// ---------- Post Queue ----------
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { try { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e2) { return false; } } }
+const PF_TAG = (pf) => html`<span class="pill ${pf === 'Craigslist' ? '' : 'br'}" style="margin:0">${pf === 'Craigslist' ? 'CL' : pf === 'Facebook Marketplace' ? 'FBM' : '—'}</span>`;
+function ReviewCard(props) {
+  const r = props.r;
+  const [v, setV] = useState({ title: r.title, rent: r.rent ? String(Math.round(r.rent)) : '', unit: r.unit, special: r.special });
+  const [touched, setTouched] = useState(false); const [skip, setSkip] = useState([]); const [deny, setDeny] = useState(false); const [reason, setReason] = useState(''); const [note, setNote] = useState(''); const [desc, setDesc] = useState(false);
+  const orig = { title: r.title, rent: r.rent ? String(Math.round(r.rent)) : '', unit: r.unit, special: r.special };
+  const save = async (k) => { if (v[k] === orig[k]) return; if (k === 'title') setTouched(true); try { const x = await api(`posts/${r.id}/act`, { action: 'edit', k, v: v[k], keepTitle: touched || k === 'title' }); if (x.title) setV((c) => ({ ...c, title: x.title })); props.toast('Saved'); } catch (e) { props.err(e.message); } };
+  const media = r.plan.media; const kept = media.filter((a) => !skip.includes(a.key)).length;
+  const inp = (k, ph, extra) => html`<input type="text" placeholder=${ph} value=${v[k]} onInput=${(e) => setV({ ...v, [k]: k === 'rent' ? e.target.value.replace(/[^0-9]/g, '') : e.target.value })} onBlur=${() => save(k)} ...${extra || {}} />`;
+  return html`<div class="card" style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;gap:8px"><span class="meta">${[r.community, r.hood, r.plan.name].filter(Boolean).join(' · ')}</span>${PF_TAG(r.platform)}</div>
+    <label class="meta" style="display:block;margin-top:8px">Title${inp('title', 'Title')}</label>
+    <div class="two" style="margin-top:8px"><label class="meta">Rent${inp('rent', '', { inputmode: 'numeric' })}</label><label class="meta">Unit #${inp('unit', 'optional')}</label></div>
+    <div class="meta" style="margin-top:4px">${[r.beds === 'Studio' ? 'Studio' : r.beds ? r.beds + ' bed' : '', r.baths ? r.baths + ' bath' : '', r.sqft ? Math.round(r.sqft).toLocaleString() + ' sq ft' : '', r.pricedOn && 'priced ' + r.pricedOn].filter(Boolean).join(' · ')}</div>
+    <label class="meta" style="display:block;margin-top:8px">Special${inp('special', 'None')}</label>
+    <div class="strip">${media.map((a) => html`<button class=${'ph' + (skip.includes(a.key) ? ' off' : '')} onClick=${() => setSkip(skip.includes(a.key) ? skip.filter((x) => x !== a.key) : skip.concat(a.key))}><img src=${a.thumb} alt="" loading="lazy" />${a.video ? html`<i>video</i>` : null}${skip.includes(a.key) ? html`<em>not used</em>` : null}</button>`)}</div>
+    <p class="meta">${Math.min(kept, 20)} photo${kept === 1 ? '' : 's'} will be copied on Accept${skip.length ? ` (${skip.length} left out)` : ''}. Tap a photo to leave it out.${r.plan.layoutStatus === 'Drafted' ? ' A floor plan drawing is waiting for your OK in Airtable.' : ''}</p>
+    <button class="lnk" onClick=${() => setDesc(!desc)}>${desc ? '▾' : '▸'} Description as it will post</button>
+    ${desc && html`<div class="reply" style="font-size:12px;max-height:320px;overflow:auto">${r.description || 'No description yet.'}</div>`}
+    <div class="btns" style="margin-top:8px"><button class="b p" disabled=${props.busy} onClick=${() => props.run(() => api(`posts/${r.id}/act`, { action: 'accept', skip }))}>Accept</button><button class=${'b' + (deny ? ' on' : '')} onClick=${() => setDeny(!deny)}>Deny</button></div>
+    ${deny && html`<div style="margin-top:8px"><div class="chips">${['Wrong price', 'Unit gone', "Don't post this community", 'Other'].map((o) => html`<button class=${'chip' + (reason === o ? ' on' : '')} onClick=${() => setReason(reason === o ? '' : o)}>${o}</button>`)}</div>
+      <input type="text" placeholder="Note (optional)" value=${note} onInput=${(e) => setNote(e.target.value)} />
+      ${reason === "Don't post this community" && html`<p class="meta">Also hides ${r.community || 'this community'} from new posts.</p>`}
+      <div class="btns" style="margin-top:8px"><button class="b x" disabled=${props.busy} onClick=${() => props.run(() => api(`posts/${r.id}/act`, { action: 'deny', reason, note }))}>Confirm deny</button></div></div>`}
+  </div>`;
+}
+function QueueCard(props) {
+  const r = props.r; const [tag, setTag] = useState(false); const [q, setQ] = useState(''); const [leads, setLeads] = useState([]); const [ask, setAsk] = useState(false);
+  const act = (body) => props.run(() => api(`posts/${r.id}/act`, body));
+  useEffect(() => { if (!tag) return; const h = setTimeout(() => api('posts/leads?q=' + encodeURIComponent(q)).then((x) => setLeads(x.leads)).catch(() => {}), 250); return () => clearTimeout(h); }, [tag, q]);
+  const copy = async (t, what) => { if (!t) return props.err(`No ${what} on this post yet.`); props.toast((await copyText(t)) ? `${what} copied` : `Couldn't copy the ${what}.`); };
+  const cl = r.platform === 'Craigslist';
+  return html`<div class="card" style="margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;min-width:0">${r.title || '(no title)'}</b>${PF_TAG(r.platform)}</div>
+    <div class="meta">${[r.community, r.rent ? '$' + Math.round(r.rent).toLocaleString() : '', r.special].filter(Boolean).join(' · ')}</div>
+    <div class="meta" style="margin-top:2px">${r.meta ? html`<span style=${/overdue|today/.test(r.meta) ? 'color:#F0B4B4;font-weight:600' : ''}>${r.meta}</span> · ` : null}<span style=${r.leads ? 'color:#BFE0CB;font-weight:600' : ''}>${r.leads} lead${r.leads === 1 ? '' : 's'}</span> · ${r.photos.length} photo${r.photos.length === 1 ? '' : 's'}</div>
+    ${r.photos.length > 0 && html`<div class="strip">${r.photos.map((a) => html`<a class="ph" href=${a.full} target="_blank" rel="noreferrer"><img src=${a.thumb} alt="" loading="lazy" /></a>`)}</div>`}
+    <div class="btns" style="margin-top:8px">
+      <button class="b" onClick=${() => copy(r.title, 'Title')}>Copy title</button><button class="b" onClick=${() => copy(r.description, 'Description')}>Copy description</button>
+      ${r.folder ? html`<a class="b" href=${r.folder} target="_blank" rel="noreferrer">Photo folder</a>` : null}
+      ${(r.stage === 'ready' || r.stage === 'drafted') && html`<button class="b p" disabled=${props.busy} onClick=${() => act({ action: 'live' })}>Mark live</button>`}
+      ${cl && (r.stage === 'live' || r.stage === 'renew') && html`<button class=${'b' + (r.stage === 'renew' ? ' p' : '')} disabled=${props.busy} onClick=${() => act({ action: 'renewed' })}>Mark renewed</button>`}
+      ${r.stage === 'renew' && !cl && html`<button class="b p" disabled=${props.busy} onClick=${() => act({ action: 'live', still: true })}>Still live</button>`}
+      <button class=${'b' + (tag ? ' on' : '')} onClick=${() => setTag(!tag)}>+ Lead</button>
+      <button class="b" disabled=${props.busy} onClick=${() => act({ action: 'clone' })}>Clone</button>
+      ${ask ? html`<button class="b x" disabled=${props.busy} onClick=${() => { setAsk(false); act({ action: 'retire' }); }}>Confirm retire</button><button class="b" onClick=${() => setAsk(false)}>Keep</button>` : html`<button class="b" onClick=${() => setAsk(true)}>Retire</button>`}
+    </div>
+    ${tag && html`<div style="margin-top:8px"><input type="text" placeholder="Search any lead by name" value=${q} onInput=${(e) => setQ(e.target.value)} />
+      <p class="meta">${q ? 'Matches' : 'Recent Marketplace and Craigslist leads not tagged yet'}</p>
+      <div class="btns">${leads.map((l) => html`<button class="b" disabled=${props.busy} onClick=${() => { setTag(false); act({ action: 'tagLead', leadId: l.id }); }}>${l.name}</button>`)}${!leads.length ? html`<span class="meta">No leads to show.</span>` : null}</div></div>`}
+  </div>`;
+}
+function PostQueue(props) {
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [tab, setTab] = useState(''); const [bulk, setBulk] = useState(''); const [breason, setBreason] = useState('');
+  const load = () => api('posts').then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message));
+  useEffect(load, []);
+  const run = async (fn) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
+  if (!d) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading posts…</div>`}</main>`;
+  const g = (st) => d.posts.filter((p) => p.stage === st);
+  const review = g('suggested'); const t = tab || (review.length ? 'review' : 'queue');
+  const live = { fbm: 0, cl: 0 }; d.posts.filter((p) => p.stage === 'live' || p.stage === 'renew').forEach((p) => { if (p.platform === 'Craigslist') live.cl++; else if (p.platform === 'Facebook Marketplace') live.fbm++; });
+  const grp = (title, list, hint) => html`<section class="sec"><h3>${title} (${list.length})</h3>${hint ? html`<p class="meta" style="margin:-4px 2px 8px">${hint}</p>` : null}${list.length ? list.map((r) => html`<${QueueCard} key=${r.id} r=${r} busy=${busy} run=${run} toast=${props.toast} err=${setErr} />`) : html`<p class="meta">None.</p>`}</section>`;
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    <div class="ring" style="margin:4px 0 10px"><div class="t" style="text-align:center">Live now: <b>${live.fbm}</b> Marketplace <small>(goal 8–10)</small></div><div class="t" style="text-align:center"><b>${live.cl}</b> Craigslist <small>(goal 3–4)</small></div></div>
+    <div class="seg"><button class=${t === 'review' ? 'on' : ''} onClick=${() => setTab('review')}>Review ${review.length}</button><button class=${t === 'queue' ? 'on' : ''} onClick=${() => setTab('queue')}>Queue ${g('renew').length + g('ready').length + g('drafted').length}</button></div>
+    ${t === 'review' && html`<div>
+      ${review.length > 1 && html`<div class="btns" style="margin-bottom:10px">${bulk === '' ? html`<button class="b" onClick=${() => setBulk('accept')}>Accept all</button><button class="b" onClick=${() => setBulk('deny')}>Deny all</button>`
+        : html`<div style="width:100%"><p class="meta">${bulk === 'accept' ? `Accept all ${review.length}? Each gets its floor plan photos and moves to Ready.` : `Deny all ${review.length}? Each is retired.`}</p>
+          ${bulk === 'deny' && html`<div class="chips">${['Wrong price', 'Unit gone', "Don't post this community", 'Other'].map((o) => html`<button class=${'chip' + (breason === o ? ' on' : '')} onClick=${() => setBreason(breason === o ? '' : o)}>${o}</button>`)}</div>`}
+          <div class="btns"><button class=${'b ' + (bulk === 'accept' ? 'p' : 'x')} disabled=${busy} onClick=${() => { const m = bulk; setBulk(''); run(() => api('posts/bulk', { mode: m, reason: breason, ids: review.map((r) => r.id) })); }}>Yes, ${bulk} all</button><button class="b" onClick=${() => setBulk('')}>Cancel</button></div></div>`}</div>`}
+      ${!review.length ? html`<div class="empty">Nothing to review.</div>` : review.map((r) => html`<${ReviewCard} key=${r.id} r=${r} busy=${busy} run=${run} toast=${props.toast} err=${setErr} />`)}
+      ${d.hiddenNoMedia ? html`<p class="meta">${d.hiddenNoMedia} suggestion${d.hiddenNoMedia === 1 ? '' : 's'} hidden: no floor plan photos yet.</p>` : null}
+    </div>`}
+    ${t === 'queue' && html`<div>${grp('Needs renewal', g('renew'), 'Craigslist every 7 days')}${grp('Ready', g('ready'), 'Not drafted yet')}${grp('Drafted', g('drafted'), 'Drafted on Minilolo; publish, then Mark live')}${grp('Live', g('live').sort((a, b) => b.leads - a.leads), 'Most leads first')}</div>`}
+    <a class="next" href=${d.airtable} target="_blank" rel="noreferrer"><span>Floor plan drawings, new post, winners (Airtable)</span><span>›</span></a>
+  </main>`;
+}
+
 // ---------- Lead card ----------
 function LeadCard(props) {
   const id = props.id;
@@ -726,6 +807,9 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/posts')) {
+    head = html`<${Header} kicker="Nashapts · Business" title="Post Queue" />`;
+    body = html`<${PostQueue} toast=${setToast} />`;
   } else if (/^\/app\/communities\/rec[A-Za-z0-9]{14}/.test(p)) {
     const pid = p.split('/')[3];
     head = html`<${Header} kicker="Community" title=${title || 'Community'} back=${true} />`;
@@ -789,6 +873,11 @@ function demo(path) {
       { title: 'Leasing office', fields: [{ id: 'e', label: 'Phone', type: 'phone', value: '(615) 555-0199' }, { id: 'f', label: 'Email', type: 'email', value: 'leasing@example.com' }] },
       { title: 'Specials', fields: [{ id: 'g', label: 'Current specials', type: 'long', value: '6 weeks free on 13 months' }] },
       { title: 'Deal', fields: [{ id: 'h', label: 'Contract status', type: 'select', choices: ['Contracted', 'Does Not Pay'], value: 'Contracted' }, { id: 'i', label: 'Fee %', type: 'percent', value: 50 }, { id: 'j', label: 'Total commission', type: 'romoney', value: 2400 }] } ] });
+  if (path === 'posts') return Promise.resolve({ hiddenNoMedia: 1, airtable: 'https://airtable.com', posts: [
+    { id: 'recR0000000000001', stage: 'suggested', title: '2BR in Germantown • 6 Weeks Free • $1,795/mo', platform: 'Facebook Marketplace', community: 'Demo Flats', hood: 'Germantown', rent: 1795, special: '6 weeks free', unit: '', beds: '2', baths: 2, sqft: 1040, pricedOn: '2026-12-01', description: 'Spacious 2 bed…', leads: 0, meta: '', folder: '', photos: [], plan: { name: 'B2', layoutStatus: 'Approved', media: [{ key: 'a1', thumb: '/app/assets/icon-512.png', full: '', video: false }, { key: 'a2', thumb: '/app/assets/icon-192.png', full: '', video: false }] } },
+    { id: 'recR0000000000002', stage: 'renew', title: '1 Bed 1 Bath in The Gulch, $1,650', platform: 'Craigslist', community: 'Example Yards', hood: 'The Gulch', rent: 1650, special: '', unit: '', beds: '1', baths: 1, sqft: 700, pricedOn: '', description: 'x', leads: 2, meta: 'Renew today', folder: 'https://drive.google.com', photos: [{ key: 'b', thumb: '/app/assets/icon-192.png', full: '/app/assets/icon-512.png' }], plan: null },
+    { id: 'recR0000000000003', stage: 'live', title: 'Studio in Midtown • $1,300/mo', platform: 'Facebook Marketplace', community: 'Demo Flats', hood: 'Midtown', rent: 1300, special: '', unit: '', beds: 'Studio', baths: 1, sqft: 500, pricedOn: '', description: 'x', leads: 5, meta: 'Live 6 days', folder: '', photos: [], plan: null } ] });
+  if (path.startsWith('posts/leads')) return Promise.resolve({ leads: [{ id: 'recAAAAAAAAAAAAA3', name: 'Demo Mover' }] });
   if (path.startsWith('props')) return Promise.resolve({ props: [{ id: 'recQ0000000000001', name: 'Demo Flats' }] });
   if (path === 'leased') return Promise.resolve({
     applied: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', link: 'https://example.com/apply', units: [{ id: 'recM0000000000001', name: 'Eleven North #412' }] }],
