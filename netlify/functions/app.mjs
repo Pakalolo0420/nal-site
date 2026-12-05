@@ -150,6 +150,21 @@ async function leadsList() {
   return json({ leads: leads.map(row) });
 }
 
+// Client shortlist page for a lead (nashapts.com/s/<code>): link + how many apartments show and how many the client rated.
+const SLX = { link: 'fldASGKaCRzSCDEl5', code: 'fldieLLuDUhh7P8nh', options: 'fldW9HwlIfVwVaWDt', asOf: 'fldL2rKLe5NWXu5mC', optShow: 'fldw1Sds3lfcvNxSM', optList: 'fldRC0s6tuoLeGYDd', optRated: 'fldibcywupvDNEu4t', optClientRank: 'fldbFFPor6pp2s4Y9' };
+const shortlistUrl = (f) => (typeof f[SLX.link] === 'string' && /^https:\/\//.test(f[SLX.link]) ? f[SLX.link] : f[SLX.code] ? `https://nashapts.com/s/${f[SLX.code]}` : '');
+async function shortlistOf(f) {
+  const optIds = (f[SLX.options] || []).filter((x) => REC.test(x));
+  const url = shortlistUrl(f); if (!url || !optIds.length) return null;
+  const opts = [];
+  for (let i = 0; i < optIds.length; i += 80) opts.push(...(await all(OPTS_T, [SLX.optShow, SLX.optList, SLX.optRated, SLX.optClientRank], byIds(optIds.slice(i, i + 80))).catch(() => [])));
+  const shown = opts.filter((o) => o.fields[SLX.optShow]);
+  if (!shown.length) return null;
+  const lists = [...new Set(shown.map((o) => Number(o.fields[SLX.optList]) || 1))].sort((a, b) => a - b);
+  const rated = shown.filter((o) => o.fields[SLX.optRated] || o.fields[SLX.optClientRank]).length;
+  return { url, count: shown.length, rated, lists, asOf: f[SLX.asOf] || '' };
+}
+const OPTS_T = 'tblVWvvyWM698bcL7';
 async function lead(id) {
   if (!REC.test(id)) return json({ error: 'not found' }, 404);
   const r = await at(`${T.leads}/${id}?returnFieldsByFieldId=true`);
@@ -165,7 +180,7 @@ async function lead(id) {
     ...row(r),
     number: f[L.number] || '', searchSummary: f[L.searchSummary] || '', lastReply: f[L.lastReply] || '', lastReplyAt: f[L.lastReplyAt] || '',
     textMessage: f[L.textMessage] || '', meeting: f[L.meeting] || '', searchReview: f[L.searchReview] || '', log: String(f[L.log] || '').split('\n').slice(0, 12).join('\n'),
-    fit: (f[L.fitIssue] || []).map(sel), doneToday: !!f[L.doneToday], tours,
+    fit: (f[L.fitIssue] || []).map(sel), doneToday: !!f[L.doneToday], tours, shortlist: await shortlistOf(f).catch(() => null),
   });
 }
 
@@ -284,7 +299,7 @@ async function act(req, id) {
 // ---------- Searching (stage 2) ----------
 async function searching() {
   const [leads, matches, tours] = await Promise.all([
-    all(T.leads, [L.name, L.number, L.searchSummary, L.sparkStatus, L.followUp, L.stage], "OR({Stage}='Searching',{SparkAPT Status}='Matches Ready')"),
+    all(T.leads, [L.name, L.number, L.searchSummary, L.sparkStatus, L.followUp, L.stage, SLX.link, SLX.code, SLX.options], "OR({Stage}='Searching',{SparkAPT Status}='Matches Ready')"),
     all(T.matches, [M.lead, M.community, M.unit, M.status, M.draftTour, M.tours, M.rent, M.include, M.sqft, M.avail, M.plan, M.notes, M.area, M.link, M.commission], "AND(OR({Status}='Found',{Status}='Skipped',{Status}='Loved',{Status}='Liked'),OR({Found On}='',IS_AFTER({Found On},DATEADD(TODAY(),-150,'days'))))"),
     all(T.tours, [TO.lead, TO.community, TO.status], "{Status}!='Cancelled'"),
   ]);
@@ -304,7 +319,7 @@ async function searching() {
       return { id: m.id, community: f[M.community] || '', unit: f[M.unit] || '', rent: Number(f[M.rent]) || 0, sqft: Number(f[M.sqft]) || 0, plan: f[M.plan] || '', avail: f[M.avail] || '', area: f[M.area] || '', skipped: sel(f[M.status]) === 'Skipped', include: !!f[M.include], link: f[M.link] || '', commission: String(f[M.commission] || ''), notes: String(f[M.notes] || '').slice(0, 600) };
     });
     const f = r.fields;
-    return { id: r.id, name: f[L.name] || 'Unnamed', number: f[L.number] || '', summary: f[L.searchSummary] || '', spark: sel(f[L.sparkStatus]), ready: ready(r), followUp: f[L.followUp] || '', units, tourable: [...tourable.values()], tours: lt.map((t) => t.fields[TO.community] || '').filter(Boolean) };
+    return { id: r.id, name: f[L.name] || 'Unnamed', number: f[L.number] || '', summary: f[L.searchSummary] || '', shortlist: (f[SLX.options] || []).length ? shortlistUrl(f) : '', spark: sel(f[L.sparkStatus]), ready: ready(r), followUp: f[L.followUp] || '', units, tourable: [...tourable.values()], tours: lt.map((t) => t.fields[TO.community] || '').filter(Boolean) };
   }).sort((a, b) => Number(b.ready) - Number(a.ready) || a.name.localeCompare(b.name));
   return json({ leads: out });
 }
