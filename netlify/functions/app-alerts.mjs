@@ -1,7 +1,7 @@
 // NashApts app alerts: runs every 5 minutes on Netlify (scheduled function).
-// 1) Each morning (7:30 CT, once a day) when tours are on the books: "Tours today: Eleven North 11:00 AM …".
+// 1) Each morning (9:00 CT, once a day) when tours are on the books: "Tours today: Eleven North 11:00 AM …".
 // 2) A lead texted back, re-engaged, or came in new → one ping (several at once are bundled into one).
-//    Quiet hours 10 PM–7 AM CT: nothing is sent, and whatever waited goes out bundled at 7.
+//    Quiet hours 10 PM–9 AM CT (Andres, Dec 4): nothing is sent, and whatever waited goes out bundled at 9.
 // Each lead's "App Alert Key" (reason + reply time) is written after a ping, so the same reply never alerts twice.
 import { at } from '../lib/airtable.mjs';
 import { DEV, devices, send } from '../lib/push.mjs';
@@ -26,12 +26,12 @@ async function list(table, fields, formula) {
 
 export default async () => {
   const now = ct();
-  if (now.h < 7 || now.h >= 22) return new Response('quiet hours');
+  if (now.h < 9 || now.h >= 22) return new Response('quiet hours');
   const devs = await devices();
   if (!devs.length) return new Response('no devices');
 
   // Morning tour list, once a day.
-  if ((now.h > 7 || now.m >= 30) && now.h < 12 && !devs.some((d) => d.fields[DEV.tourDate] === now.date)) {
+  if (now.h >= 9 && now.h < 12 && !devs.some((d) => d.fields[DEV.tourDate] === now.date)) {
     const tours = (await list(TOURS, [TO.community, TO.time, TO.isToday], "AND({Status}!='Cancelled',{Status}!='Toured')"))
       .filter((t) => Number(t.fields[TO.isToday]) === 1)
       .sort((a, b) => txt(a.fields[TO.time]).localeCompare(txt(b.fields[TO.time])));
