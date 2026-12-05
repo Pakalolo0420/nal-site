@@ -191,7 +191,7 @@ function MyDay(props) {
       <div class="t">${left ? `${left} thing${left === 1 ? '' : 's'} left` : 'All done ✓'}<small>${streak ? `${streak}-day streak` : 'Start a streak today'}</small></div></div>
 
     ${group('Lead flow', flow)}
-    ${group('Business', biz, html`<${Link} class="count" href="/app/communities"><span class="n">⌂</span><span class="l"><b>Communities</b><small>Search, specials, fees, floor plans, leasing office</small></span><span class="ar">›</span></${Link}><a class="count" href=${AT + PAGES.todos} target="_blank" rel="noreferrer"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></a>`)}
+    ${group('Business', biz, html`<${Link} class="count" href="/app/communities"><span class="n">⌂</span><span class="l"><b>Communities</b><small>Search, specials, fees, floor plans, leasing office</small></span><span class="ar">›</span></${Link}><${Link} class="count" href="/app/todos"><span class="n">›</span><span class="l"><b>Business to-dos</b><small>Errands, posts to check, sign-ups, emails</small></span><span class="ar">›</span></${Link}>`)}
     ${n ? html`<${Link} class="nextup" href=${'/app/leads/' + n.id}><span class="av">${initials(n.name)}</span><span class="w"><span class="k">NEXT UP</span><b>${remind(n)}</b><small>${n.lastReply && /Texted back|Re-engaged/.test(n.reason) ? `"${n.lastReply}"` : n.reason}</small></span><span class="ar">›</span></${Link}>` : null}
     <${Alerts} toast=${props.toast} />
   </main>`;
@@ -657,6 +657,50 @@ function PostQueue(props) {
   </main>`;
 }
 
+// ---------- Business to-dos ----------
+function MailCard(props) {
+  const x = props.x; const [open, setOpen] = useState(false); const [ok, setOk] = useState(false);
+  const [v, setV] = useState({ to: x.to, subject: x.subject, body: x.body });
+  return html`<div class="card" style="margin-bottom:8px">
+    <b>${x.community || x.name}</b><div class="meta">${x.to ? `To ${x.to}` : 'No office email yet: add it before sending'}${x.plans ? ` · ${x.plans}` : ''}</div>
+    ${!open && x.qs && x.qs.length ? html`<div class="meta" style="margin-top:4px">${x.qs.slice(0, 3).map((q) => html`<div>· ${q}</div>`)}</div>` : null}
+    ${!open ? html`<div class="btns" style="margin-top:8px"><button class="b p" onClick=${() => setOpen(true)}>Review & send</button><button class="b" disabled=${props.busy} onClick=${() => props.act({ do: 'marked' })}>Already sent</button>${props.skip ? html`<button class="b" disabled=${props.busy} onClick=${() => props.act({ do: 'skip' })}>Not now</button>` : null}</div>`
+      : html`<div style="margin-top:8px"><input type="email" placeholder="leasing@community.com" value=${v.to} onInput=${(e) => setV({ ...v, to: e.target.value })} />
+        <input type="text" style="margin-top:6px" value=${v.subject} onInput=${(e) => setV({ ...v, subject: e.target.value })} />
+        <textarea style="margin-top:6px;min-height:180px" value=${v.body} onInput=${(e) => setV({ ...v, body: e.target.value })}></textarea>
+        <div class="btns" style="margin-top:8px">${ok ? html`<button class="b p" disabled=${props.busy || !v.to.includes('@')} onClick=${() => props.act({ do: 'send', ...v })}>Yes, send to ${v.to}</button><button class="b" onClick=${() => setOk(false)}>Not yet</button>`
+          : html`<button class="b p" disabled=${props.busy || !v.to.includes('@')} onClick=${() => setOk(true)}>Send</button><button class="b" onClick=${() => setOpen(false)}>Close</button>`}</div>
+        <p class="meta">Sends from nashapartments with your signature.</p></div>`}
+  </div>`;
+}
+function Todos(props) {
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [shown, setShown] = useState(10);
+  const load = () => api('todos').then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message));
+  useEffect(load, []);
+  const run = async (body) => { setBusy(true); try { const r = await api('todos/act', body); props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
+  if (!d) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading to-dos…</div>`}</main>`;
+  const none = !d.web && !d.errands.length && !d.flags.length && !d.signups.length && !d.leasing.length && !d.visits.length;
+  return html`<main>${err && html`<div class="err">${err}</div>`}
+    ${none && html`<div class="empty">Nothing else to do right now.</div>`}
+    ${d.web > 0 && html`<a class="count" href=${d.shoots} target="_blank" rel="noreferrer"><span class="n">${d.web}</span><span class="l"><b>Website photos to approve</b><small>Opens Shoots in Airtable</small></span><span class="ar">›</span></a>`}
+    ${d.errands.length > 0 && html`<section class="sec"><h3>Past errands: done? (${d.errands.length})</h3><p class="meta" style="margin:-4px 2px 8px">Didn't happen puts it back to Open so the field scheduler books it again.</p>
+      ${d.errands.map((f) => html`<div class="card" style="margin-bottom:8px"><b>${f.name}</b><div class="meta">${f.type} · ${f.when}</div><div class="btns" style="margin-top:8px"><button class="b p" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: true })}>✓ Done</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: false })}>Didn't happen</button></div></div>`)}</section>`}
+    ${d.flags.length > 0 && html`<section class="sec"><h3>Marketplace posts to check (${d.flags.length})</h3><p class="meta" style="margin:-4px 2px 8px">The live check couldn't decide these on its own. Pick what's true; the flag clears.</p>
+      ${d.flags.map((p) => { const live = p.status === 'Posted' || p.status === 'Renew Due'; return html`<div class="card" style="margin-bottom:8px"><b>${p.title}</b><div class="meta">${[p.community, p.status].filter(Boolean).join(' · ')}</div><div class="reply">${p.flag}</div>
+        <div class="btns">${live ? html`<button class="b x" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'retire' })}>Retire it</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'still' })}>Still live</button>`
+          : html`<button class="b p" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'live' })}>This is the one: mark live</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'flag', id: p.id, do: 'not' })}>Not this one</button>`}${p.url ? html`<a class="b" href=${p.url} target="_blank" rel="noreferrer">See listing</a>` : null}</div></div>`; })}</section>`}
+    ${d.signups.length > 0 && html`<section class="sec"><h3>Communities to sign up (${d.signups.length})</h3><p class="meta" style="margin:-4px 2px 8px">Not paying yet. Locator-agreement emails sit in nashapartments Drafts.</p>
+      ${d.signups.map((p) => { const tel = String(p.phone || '').replace(/[^0-9+]/g, ''); return html`<div class="card" style="margin-bottom:8px"><${Link} class="nm" href=${'/app/communities/' + p.id}>${p.name} ›</${Link}><div class="meta">${[p.area, p.manager, p.status || 'Not contacted', p.due && 'due ' + shortDay(p.due)].filter(Boolean).join(' · ')}</div>${p.last && html`<div class="meta">Last: ${p.last}</div>`}
+        <div class="btns" style="margin-top:8px">${tel && html`<a class="b" href=${'tel:' + tel}>Call</a>`}${p.email && html`<a class="b" href=${'mailto:' + p.email}>Email</a>`}
+          ${[['emailSent', 'Email sent', 'p'], ['called', 'Called'], ['talking', 'Talking'], ['agreement', 'Agreement sent'], ['week', '1 week'], ['signed', 'Signed', 'p'], ['no', 'Not interested', 'x']].map(([k, l, t]) => html`<button class=${'b' + (t ? ' ' + t : '')} disabled=${busy} onClick=${() => run({ kind: 'signup', id: p.id, do: k })}>${l}</button>`)}</div></div>`; })}</section>`}
+    ${d.leasing.length > 0 && html`<section class="sec"><h3>Leasing questions to send (${d.leasing.length})</h3>
+      ${d.leasing.slice(0, shown).map((x) => html`<${MailCard} key=${x.id} x=${x} busy=${busy} act=${(b) => run({ kind: 'leasing', id: x.id, ids: x.ids, ...b })} />`)}
+      ${d.leasing.length > shown && html`<button class="b" onClick=${() => setShown(shown + 10)}>Show ${Math.min(10, d.leasing.length - shown)} more</button>`}</section>`}
+    ${d.visits.length > 0 && html`<section class="sec"><h3>Photo visit requests to send (${d.visits.length})</h3><p class="meta" style="margin:-4px 2px 8px">When they reply with a time, the morning field check books it.</p>
+      ${d.visits.map((x) => html`<${MailCard} key=${x.id} x=${x} busy=${busy} skip=${true} act=${(b) => run({ kind: 'visit', id: x.id, ...b })} />`)}</section>`}
+  </main>`;
+}
+
 // ---------- Lead card ----------
 function LeadCard(props) {
   const id = props.id;
@@ -807,6 +851,9 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/todos')) {
+    head = html`<${Header} kicker="Nashapts · Business" title="Business to-dos" />`;
+    body = html`<${Todos} toast=${setToast} />`;
   } else if (p.startsWith('/app/posts')) {
     head = html`<${Header} kicker="Nashapts · Business" title="Post Queue" />`;
     body = html`<${PostQueue} toast=${setToast} />`;
@@ -878,6 +925,10 @@ function demo(path) {
     { id: 'recR0000000000002', stage: 'renew', title: '1 Bed 1 Bath in The Gulch, $1,650', platform: 'Craigslist', community: 'Example Yards', hood: 'The Gulch', rent: 1650, special: '', unit: '', beds: '1', baths: 1, sqft: 700, pricedOn: '', description: 'x', leads: 2, meta: 'Renew today', folder: 'https://drive.google.com', photos: [{ key: 'b', thumb: '/app/assets/icon-192.png', full: '/app/assets/icon-512.png' }], plan: null },
     { id: 'recR0000000000003', stage: 'live', title: 'Studio in Midtown • $1,300/mo', platform: 'Facebook Marketplace', community: 'Demo Flats', hood: 'Midtown', rent: 1300, special: '', unit: '', beds: 'Studio', baths: 1, sqft: 500, pricedOn: '', description: 'x', leads: 5, meta: 'Live 6 days', folder: '', photos: [], plan: null } ] });
   if (path.startsWith('posts/leads')) return Promise.resolve({ leads: [{ id: 'recAAAAAAAAAAAAA3', name: 'Demo Mover' }] });
+  if (path === 'todos') return Promise.resolve({ web: 3, shoots: 'https://airtable.com', errands: [{ id: 'recF0000000000001', name: 'Photos at Demo Flats', type: 'Photo visit', when: 'Thu 12/4 2:00 PM' }], flags: [{ id: 'recR0000000000003', title: 'Studio in Midtown • $1,300/mo', community: 'Demo Flats', status: 'Posted', flag: 'Listing not found on Marketplace search.', url: '' }],
+    signups: [{ id: 'recQ0000000000002', name: 'Example Yards', status: 'Email sent', due: '2026-12-04', last: '12/1 9:00 AM · Locator email sent', phone: '6155550199', email: 'leasing@example.com', area: 'The Gulch', manager: 'Sample Mgmt' }],
+    leasing: [{ id: 'recW0000000000001', ids: ['recW0000000000001'], community: 'Demo Flats', to: 'leasing@example.com', subject: 'Quick question', body: 'Hi team,\n\nIs the pet fee still $300?', qs: ['Pet fee: website says $300'] }],
+    visits: [{ id: 'recQ0000000000001', name: 'Demo Flats', to: '', subject: 'Photo visit', body: 'Hi! Could I stop by…', plans: 'A1, B2', asked: '' }] });
   if (path.startsWith('props')) return Promise.resolve({ props: [{ id: 'recQ0000000000001', name: 'Demo Flats' }] });
   if (path === 'leased') return Promise.resolve({
     applied: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', link: 'https://example.com/apply', units: [{ id: 'recM0000000000001', name: 'Eleven North #412' }] }],
