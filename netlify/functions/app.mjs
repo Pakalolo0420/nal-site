@@ -814,6 +814,126 @@ async function postLeads(q) {
   return json({ leads: rows.slice(0, 12).map((r) => ({ id: r.id, name: r.fields[L.name] || '' })) });
 }
 
+// ---------- Post Queue: floor plan drawings, new post, winners (ported from the Airtable Post Queue) ----------
+const FPD = { table: 'tblVZwCDe4tuXdR3A', plan: 'fldm9Az8o7QsfJ41k', planName: 'fldqIr1Cf7JAOfr3R', property: 'fldf561hyWQXJ3YT9', beds: 'fldDqSNBmFgcTC7R7', baths: 'fldEvVIaH1A3wdQVh', sqft: 'fldtD9kRxLXupyZLk', rentFrom: 'fldMwDwRUazgVwh1O', features: 'fldMnYCqc64YpohPy', folder: 'fldiPXp5jBVObR0ei', photos: 'fldTFH1ckNvaY7237', planImage: 'fld4jDvcr8rH8CSaY', active: 'fldiLXNtcJA6t0F3X', layout: 'fld4YCxeTk6k1oSrd', layoutDraft: 'fld5t9wrRlm7nb38O', layoutStatus: 'fldavpBatJajVn42N', layoutFix: 'fldq52IVb7DrLeCoD', drawnOn: 'fld4XbdERuekH8Zne' };
+const PRC = { name: 'fldjc93udqKVZKHum', hood: 'fldIpfMc3Hdr5dQ34', contract: 'fldiE5cNAAM6aOn84', petFriendly: 'fldLw1xQq60NgRlEB', petRestr: 'fldfnNZyBZEIWxB17', fbRent: 'fld54FvEJQVX0f3LR', fbSpecial: 'fldQic3qZsAoaEFNA', currentSpecials: 'fldmERa7n9ce0dnho', unitFeatures: 'fldXfqpY6nDtLSNU3', plans: 'fld3LRQDewPQcqz6G', folder: 'fldtCyX4BgOuqbveT', dLaundry: 'fldoMv9NXp6n9BJpH', dParking: 'fldz91GBsDZbzdVtO', dAc: 'fldtufOyCBzrzToLB', dHeat: 'fldtB1yvGDRfIQG14', specials: 'fldMoVKOwEi8EqvhD', skip: 'fldpaCYzWU0NyWcsz' };
+const SPX = { table: 'tbly51vzrbHQ58XoJ', summary: 'fldBlz1xFqBrXnLPR', special: 'fldjpOmHIIiXcW5wo', live: 'fldaTlm0ckedjSHVN' };
+const PAYING = ['Contracted', 'Pays - No Contract', 'Pays - Realtor Fee'];
+const firstLine = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || '';
+const bedsFromPlan = (b) => (b === 'Studio' ? 'Studio' : (String(b || '').match(/\d/) || [''])[0]);
+const BATHS_FOR = { Studio: 1, 1: 1, 2: 2, 3: 2, 4: 3 };
+const attLite = (a) => ({ url: a.url, filename: a.filename });
+async function propNames(pids) {
+  const out = {}; const list = [...new Set(pids)];
+  for (let i = 0; i < list.length; i += 80) (await all(PROPS.table, [PROPS.name], byIds(list.slice(i, i + 80)))).forEach((p) => (out[p.id] = p.fields[PROPS.name] || ''));
+  return out;
+}
+async function drawings() {
+  const st = await all(FPD.table, [FPD.layoutStatus], `OR({Layout Status}='Drafted',{Layout Status}='Fix requested',{Layout Status}="Can't draw")`);
+  const want = st.map((r) => r.id);
+  const recs = [];
+  for (let i = 0; i < want.length; i += 80) recs.push(...(await all(FPD.table, [FPD.plan, FPD.planName, FPD.property, FPD.beds, FPD.baths, FPD.sqft, FPD.planImage, FPD.layout, FPD.layoutDraft, FPD.layoutStatus, FPD.layoutFix, FPD.drawnOn], byIds(want.slice(i, i + 80)))));
+  const names = await propNames(recs.flatMap((r) => ids(r.fields[FPD.property])));
+  const out = recs.map((r) => {
+    const f = r.fields; const status = sel(f[FPD.layoutStatus]);
+    const comm = (f[FPD.planImage] || [])[0]; const draw = (status === 'Approved' ? (f[FPD.layout] || [])[0] : null) || (f[FPD.layoutDraft] || [])[0];
+    return { id: r.id, community: names[ids(f[FPD.property])[0]] || '', name: f[FPD.planName] || f[FPD.plan] || '', beds: sel(f[FPD.beds]), baths: f[FPD.baths] ?? '', sqft: f[FPD.sqft] ?? '', status, fix: f[FPD.layoutFix] || '', drawnOn: f[FPD.drawnOn] || '', comm: comm ? att(comm) : null, draw: draw ? att(draw) : null };
+  }).sort((a, b) => String(b.drawnOn).localeCompare(String(a.drawnOn)) || a.community.localeCompare(b.community));
+  return json({ plans: out });
+}
+async function planAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const f = (await at(`${FPD.table}/${id}?returnFieldsByFieldId=true`)).fields; const today = ctToday();
+  const patch = (fields) => at(`${FPD.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  if (b.action === 'approve') {
+    const draft = f[FPD.layoutDraft] || []; if (!draft.length) return json({ error: 'No drawing on this plan yet.' }, 400);
+    await patch({ [FPD.layout]: draft.map(attLite), [FPD.layoutStatus]: 'Approved' });
+    // Catch up: Ready posts for this plan that aren't drafted yet get the drawing as the last photo.
+    const lay = draft[0];
+    const ready = await all(PO.table, [PO.floorPlan, PO.photos, PO.draftedOn], "{Status}='Ready'").catch(() => []);
+    const upd = ready.filter((p) => ids(p.fields[PO.floorPlan]).includes(id) && !p.fields[PO.draftedOn])
+      .map((p) => ({ id: p.id, ph: p.fields[PO.photos] || [] }))
+      .filter(({ ph }) => ph.length < 20 && !ph.some((a) => a.filename === lay.filename))
+      .map(({ id: pid, ph }) => ({ id: pid, fields: { [PO.photos]: [...ph.map((a) => ({ id: a.id })), attLite(lay)] } }));
+    for (let i = 0; i < upd.length; i += 10) await at(PO.table, { method: 'PATCH', body: JSON.stringify({ records: upd.slice(i, i + 10) }) });
+    return json({ ok: true, said: upd.length ? `Floor plan approved · added to ${upd.length} waiting post${upd.length === 1 ? '' : 's'}` : 'Floor plan approved · used as the last photo' });
+  }
+  if (b.action === 'fix') {
+    const text = String(b.text || '').trim().slice(0, 500); if (!text) return json({ error: "Say what's wrong first." }, 400);
+    if (sel(f[FPD.layoutStatus]) === 'Fix requested') await patch({ [FPD.layoutStatus]: 'Drafted' });
+    await patch({ [FPD.layoutFix]: text }); await patch({ [FPD.layoutStatus]: 'Fix requested' });
+    return json({ ok: true, said: 'Fixing… new drawing back in about 5 minutes' });
+  }
+  if (b.action === 'deny') { const why = String(b.why || '').trim().slice(0, 300); await patch({ [FPD.layoutStatus]: "Can't draw", [FPD.layoutFix]: `Denied by Andres ${today}${why ? ': ' + why : ''}`, [FPD.layout]: [] }); return json({ ok: true, said: 'No floor plan drawing for this plan' }); }
+  if (b.action === 'redraw') { await patch({ [FPD.layoutStatus]: 'Needs drawing', [FPD.layoutFix]: '' }); return json({ ok: true, said: 'Back on the list · drawn tonight' }); }
+  return json({ error: 'bad action' }, 400);
+}
+async function newPostProps(q) {
+  const t = String(q || '').trim().toLowerCase().replace(/["\\]/g, '').slice(0, 40);
+  if (t.length < 2) return json({ props: [] });
+  const r = await all(PROPS.table, [PRC.name, PRC.hood, PRC.contract, PRC.plans, PRC.skip], `FIND("${t}",LOWER({Property}&''))`).catch(() => []);
+  const list = r.filter((p) => !p.fields[PRC.skip]).sort((a, b) => Number(PAYING.includes(sel(b.fields[PRC.contract]))) - Number(PAYING.includes(sel(a.fields[PRC.contract]))) || String(a.fields[PRC.name] || '').localeCompare(String(b.fields[PRC.name] || '')));
+  return json({ props: list.slice(0, 8).map((p) => ({ id: p.id, name: p.fields[PRC.name] || '', hood: txtv(p.fields[PRC.hood]), contract: sel(p.fields[PRC.contract]) || 'unknown', plans: ids(p.fields[PRC.plans]).length })) });
+}
+async function newPostProp(id) {
+  const f = (await at(`${PROPS.table}/${id}?returnFieldsByFieldId=true`)).fields;
+  const planIds = ids(f[PRC.plans]); const plans = [];
+  for (let i = 0; i < planIds.length; i += 80) plans.push(...(await all(FPD.table, [FPD.plan, FPD.planName, FPD.beds, FPD.baths, FPD.sqft, FPD.rentFrom, FPD.photos, FPD.layout, FPD.layoutStatus, FPD.active, FPD.folder], byIds(planIds.slice(i, i + 80)))));
+  const spIds = ids(f[PRC.specials]); let liveSpecial = '';
+  if (spIds.length) { const sp = (await all(SPX.table, [SPX.summary, SPX.special, SPX.live], byIds(spIds.slice(0, 80))).catch(() => [])).filter((s) => Number(s.fields[SPX.live]) === 1); if (sp.length) liveSpecial = firstLine(sp[0].fields[SPX.summary] || sp[0].fields[SPX.special]); }
+  if (!liveSpecial) liveSpecial = f[PRC.fbSpecial] || firstLine(f[PRC.currentSpecials]);
+  const d = { laundry: sel(f[PRC.dLaundry]), parking: sel(f[PRC.dParking]), ac: sel(f[PRC.dAc]), heat: sel(f[PRC.dHeat]) };
+  return json({
+    id, name: f[PRC.name] || '', hood: txtv(f[PRC.hood]), contract: sel(f[PRC.contract]) || 'unknown contract', folder: typeof f[PRC.folder] === 'string' ? f[PRC.folder] : '',
+    rent: f[PRC.fbRent] ? String(Math.round(f[PRC.fbRent])) : '', liveSpecial, defaults: d, pets: !!f[PRC.petFriendly] && sel(f[PRC.petRestr]) !== 'Not Allowed', hasDefaults: !!(d.laundry && d.parking && d.ac && d.heat),
+    plans: plans.filter((p) => p.fields[FPD.active] !== false && p.fields[FPD.active] !== 0).map((p) => { const pf = p.fields; const media = planMedia({ [FPP.photos]: pf[FPD.photos], [FPP.layout]: pf[FPD.layout], [FPP.layoutStatus]: pf[FPD.layoutStatus] });
+      return { id: p.id, name: pf[FPD.planName] || pf[FPD.plan] || '', bedsLabel: sel(pf[FPD.beds]), beds: bedsFromPlan(sel(pf[FPD.beds])), baths: pf[FPD.baths] ?? '', sqft: pf[FPD.sqft] ?? '', rent: pf[FPD.rentFrom] ? String(Math.round(pf[FPD.rentFrom])) : '', photos: media.length, folder: typeof pf[FPD.folder] === 'string' ? pf[FPD.folder] : '' }; })
+      .sort((a, b) => a.beds.localeCompare(b.beds) || Number(a.rent || 0) - Number(b.rent || 0)),
+  });
+}
+const OPT = { laundry: ['In-unit', 'In-building', 'Available', 'None'], parking: ['Garage', 'Covered', 'Off-street', 'Street', 'Available', 'None'], ac: ['Central AC', 'AC available', 'None'], heat: ['Central', 'Electric', 'Gas', 'Available', 'None'], beds: ['Studio', '1', '2', '3', '4'] };
+async function newPostCreate(req) {
+  const b = await req.json().catch(() => ({})); const today = ctToday();
+  if (!REC.test(String(b.prop || ''))) return json({ error: 'Pick a community first.' }, 400);
+  if (!OPT.beds.includes(b.beds)) return json({ error: 'Pick a floor plan or beds first.' }, 400);
+  if (!b.toFbm && !b.toCl) return json({ error: 'Pick Marketplace, Craigslist or both.' }, 400);
+  const prop = (await at(`${PROPS.table}/${b.prop}?returnFieldsByFieldId=true`)).fields;
+  const plan = REC.test(String(b.plan || '')) ? (await at(`${FPD.table}/${b.plan}?returnFieldsByFieldId=true`)).fields : null;
+  const pick = (k) => (OPT[k].includes(b[k]) ? b[k] : '');
+  const laundry = pick('laundry'), parking = pick('parking'), ac = pick('ac'), heat = pick('heat');
+  const rent = Number(String(b.rent || '').replace(/[^0-9]/g, '')) || 0; const special = String(b.special || '').trim().slice(0, 300); const unit = String(b.unit || '').trim().slice(0, 40);
+  const baths = plan && plan[FPD.baths] ? Number(plan[FPD.baths]) : BATHS_FOR[b.beds];
+  const bits = { beds: b.beds, baths, nb: txtv(prop[PRC.hood]), special, rent, sqft: plan ? plan[FPD.sqft] : null, laundry };
+  const f = { [PO.property]: [b.prop], [PO.status]: 'Ready', [PO.brand]: 'Nashville Apartment Locator', [PO.rentalType]: 'Apartment', [PO.beds]: b.beds, [PO.available]: today, [PO.pricedOn]: today };
+  if (baths) f[PO.baths] = baths;
+  if (plan) { f[PO.floorPlan] = [b.plan]; if (plan[FPD.sqft]) f[PO.sqft] = Number(plan[FPD.sqft]); if (plan[FPD.features]) f[PO.unitFeatures] = plan[FPD.features]; }
+  if (!f[PO.unitFeatures] && prop[PRC.unitFeatures]) f[PO.unitFeatures] = prop[PRC.unitFeatures];
+  if (unit) f[PO.unit] = unit; if (rent > 0) f[PO.rent] = rent; if (special) f[PO.special] = special;
+  if (laundry) f[PO.laundry] = laundry; if (parking) f[PO.parking] = parking; if (ac) f[PO.ac] = ac; if (heat) f[PO.heat] = heat;
+  if (b.pets) f[PO.pets] = ['Cat friendly', 'Dog friendly'];
+  const media = plan ? planMedia({ [FPP.photos]: plan[FPD.photos], [FPP.layout]: plan[FPD.layout], [FPP.layoutStatus]: plan[FPD.layoutStatus] }) : [];
+  if (media.length) f[PO.photos] = media.slice(0, 20).map(attLite);
+  const folder = (plan && typeof plan[FPD.folder] === 'string' && plan[FPD.folder]) || (typeof prop[PRC.folder] === 'string' ? prop[PRC.folder] : '');
+  if (folder) f[PO.photoFolder] = folder;
+  const rows = [];
+  if (b.toFbm) rows.push({ fields: { ...f, [PO.title]: fbmTitle(bits), [PO.platform]: FBM, [PO.postTo]: [FBM] } });
+  if (b.toCl) rows.push({ fields: { ...f, [PO.title]: clTitle(bits, 1), [PO.platform]: CLX, [PO.postTo]: [CLX] } });
+  await at(PO.table, { method: 'POST', body: JSON.stringify({ records: rows, typecast: true }) });
+  if (b.saveDefaults) {
+    const d = {};
+    if (laundry && !sel(prop[PRC.dLaundry])) d[PRC.dLaundry] = laundry; if (parking && !sel(prop[PRC.dParking])) d[PRC.dParking] = parking;
+    if (ac && !sel(prop[PRC.dAc])) d[PRC.dAc] = ac; if (heat && !sel(prop[PRC.dHeat])) d[PRC.dHeat] = heat; if (b.pets && !prop[PRC.petFriendly]) d[PRC.petFriendly] = true;
+    if (Object.keys(d).length) await at(`${PROPS.table}/${b.prop}`, { method: 'PATCH', body: JSON.stringify({ fields: d, typecast: true }) });
+  }
+  return json({ ok: true, said: `Added ${rows.length} post${rows.length === 1 ? '' : 's'} to Ready` });
+}
+async function winners() {
+  const today = ctToday();
+  const posts = (await all(PO.table, POST_FIELDS, '{Lead Count}>0')).filter((r) => Number(r.fields[PO.leadCount]) > 0).sort((a, b) => Number(b.fields[PO.leadCount]) - Number(a.fields[PO.leadCount])).slice(0, 20);
+  const names = await propNames(posts.flatMap((r) => ids(r.fields[PO.property])));
+  return json({ posts: posts.map((r) => { const f = r.fields; return { id: r.id, stage: stageOf(f, today), title: f[PO.title] || '', platform: sel(f[PO.platform]), community: names[ids(f[PO.property])[0]] || '', rent: f[PO.rent] ?? '', special: f[PO.special] || '', leads: Number(f[PO.leadCount]) || 0, meta: sel(f[PO.status]), folder: typeof f[PO.photoFolder] === 'string' ? f[PO.photoFolder] : '', description: f[PO.description] || '', photos: (Array.isArray(f[PO.photos]) ? f[PO.photos] : []).map(att) }; }) });
+}
+
 // ---------- Business to-dos ----------
 const WDX = { table: 'tbltKnlgH35ab7jmP', diff: 'fldfthAR7kswSaH0b', prop: 'fldDCKlQsmNerW4UN', status: 'fldbCepxY7BbGjamX', draftId: 'fldpYh7k7reLMG2xV', to: 'fldChDBdcASLkDHgo', subject: 'fld0yHn1AQdp56E2I', sent: 'fldfQCclOnEyrjmR0', email: 'fldwh6LmGOs0k5PXs', emailSubject: 'fldOieIprbsd08H2F' };
 const PSX = { status: 'fldZnjOmutMi5Zyni', followUp: 'fldr9bbzAn0jgN9Bo', log: 'fldcfvFNGK0lVJQeG', phone: 'fldFoRrCgD1tt9zAD', email: 'fldn16abYExj6v4IG', area: 'fldIpfMc3Hdr5dQ34', manager: 'fldonH1b3cLTkSgDS' };
@@ -1122,6 +1242,12 @@ export default async (req) => {
     if (path === 'clients/all') return await clientList();
     if (path === 'communities') return await communityList();
     if (path === 'posts') return await postQueue();
+    if (path === 'posts/drawings') return await drawings();
+    if (path === 'posts/winners') return await winners();
+    if (path === 'posts/new/props') return await newPostProps(new URL(req.url).searchParams.get('q'));
+    if (path.startsWith('posts/new/prop/')) { const pid = path.split('/')[3]; if (!REC.test(pid)) return json({ error: 'bad id' }, 400); return await newPostProp(pid); }
+    if (path === 'posts/new' && req.method === 'POST') return await newPostCreate(req);
+    { const m = path.match(/^plans\/(rec[A-Za-z0-9]{14})\/act$/); if (m && req.method === 'POST') return await planAct(req, m[1]); }
     if (path === 'todos') return await todos();
     if (path === 'leads/extras') return await leadExtras();
     if (path === 'call/leads') return await callLeads(new URL(req.url).searchParams.get('q'));
