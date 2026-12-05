@@ -19,9 +19,11 @@ const L = {
   sparkStatus: 'fldjHeLPeF3yr5xDT', daysInStage: 'fldTnqN9XTNu5vnOD', log: 'fldBR7XEnlJwRKED2', lastReply: 'fld66KLH4ypgbANnx',
   lastReplyAt: 'fldHUld77bTYtQAWY', reason: 'fldkEi08GZ4Hx8Uqt', searchSummary: 'fldySKvLGRd5JQXRZ', textMessage: 'fldzcYnweT9V7YIdn',
   searchReview: 'fld6ydEpUrn113Nad', source: 'fldP39bWeIU44nLpE', created: 'fldvIJQneIopCybh4', fromPost: 'fldzqCj2mVST66NPN',
-  fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS',
+  fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS', applyingUnit: 'flda2rToWgDFKwGvt', appLink: 'fldKFCUShzZJWWxcL',
 };
-const TO = { lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', isToday: 'fld5nM274GJo2Z8k3' };
+const TO = { name: 'fldVeQVvrSnykcFkd', lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', units: 'fld3qqlX67T2jka7b', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', reaction: 'fldtwF8j7bwgPWzUM', why: 'flduDIQBUDodfY4bA', email: 'fld3H8yby0igBoNM7', isToday: 'fld5nM274GJo2Z8k3', reqEmail: 'fld7ygGV9ewf7oonZ' };
+const XT = { title: 'fldhLc6XiNFewvO30', kind: 'fldGFhdJp0acj7i3D', message: 'fldfTL89xYGcYK5on', phone: 'fld2Nb585oUJ8i8tZ', status: 'fld9LGOIdTbDIXCpA', drafted: 'fldure2Tl6xaMJ5QL' };
+const SET = { table: 'tblU3r8KZqHSGGAZe', key: 'fldF283ewnjwL1zsP', value: 'flddw7GLqdhxcjYJr' };
 // Search Matches. Commission is shown to Andres only (signed-in app); Netlify is inside the client-data boundary (Andres, Dec 4).
 const M = { lead: 'fld2PdN7hzYqUtkDr', community: 'fldafi1CFErrbbe8y', unit: 'fldhAvZ9NDPkFusDT', status: 'fldTvEsHsqGhStYMJ', draftTour: 'fld3yiWhKPho708ZY', tours: 'fldv3hUONoz4Iv68j', rent: 'fldWCP1DDmBke2pz4', include: 'fld9hagl3t98tKrqC', sqft: 'fldClWKVjHKDjhf0I', avail: 'fldjoNbDG5eRmHChy', plan: 'fldIz3X4P4ucspF45', notes: 'fldbXBE2X7XOXM3KK', area: 'fldXBi8clvFst7NlY', link: 'fldBpcbbT0I3HUQTE', commission: 'fldLiyjStD6HtsOag' };
 const X = { kind: 'fldGFhdJp0acj7i3D', status: 'fld9LGOIdTbDIXCpA' };
@@ -217,6 +219,17 @@ async function act(req, id) {
     case 'done':
       fields[L.doneToday] = true; text = 'Done for today';
       break;
+    case 'applied': {
+      const mid = String(b.matchId || '');
+      if (!REC.test(mid)) return json({ error: 'pick a unit' }, 400);
+      const m = await at(`${T.matches}/${mid}?returnFieldsByFieldId=true`);
+      const what = `${m.fields[M.community] || ''} #${m.fields[M.unit] || ''}`;
+      fields[L.applyingUnit] = [mid];
+      const link = String(b.link || '').trim().slice(0, 500);
+      if (/^https?:\/\//.test(link)) fields[L.appLink] = link; else fields[L.stage] = 'Applied';
+      text = `Applied: ${what}`;
+      break;
+    }
     case 'sendList': {
       const n = Math.max(1, Math.min(200, Math.round(Number(b.n) || 0)));
       fields[L.sendList] = true; text = `Send list approved (${n} unit${n === 1 ? '' : 's'}) · sending now`;
@@ -285,6 +298,139 @@ async function matchAct(req, id) {
   return json({ ok: true, said });
 }
 
+// ---------- Tours (stage 3) ----------
+let settingsCache = null;
+async function setting(k) {
+  if (!settingsCache || settingsCache.t < Date.now() - 60000) {
+    const r = await at(`${SET.table}?returnFieldsByFieldId=true&pageSize=50`);
+    settingsCache = { t: Date.now(), v: Object.fromEntries(r.records.map((x) => [x.fields[SET.key], x.fields[SET.value]])) };
+  }
+  const v = settingsCache.v[k];
+  if (!v) throw new Error(`App Settings is missing ${k}`);
+  return v;
+}
+const EARLY_T = EARLY.concat(['Searching']);
+const commName = (t) => String(t.fields[TO.community] || '').replace(/\s*\(.*\)\s*$/, '').trim() || 'Community';
+const clock = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }) : '');
+const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+const ids = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : x.id)) : []);
+async function toursPage() {
+  const [tours, leads, matches, texts] = await Promise.all([
+    all(T.tours, [TO.name, TO.lead, TO.community, TO.units, TO.time, TO.status, TO.reaction, TO.why, TO.email, TO.isToday, TO.reqEmail], "AND({Status}!='Cancelled',OR({Status}!='Toured',{Tour Time}='',IS_AFTER({Tour Time},DATEADD(TODAY(),-60,'days'))))"),
+    all(T.leads, [L.name, L.stage, L.number, L.searchSummary], "AND({Stage}!='Lost',{Stage}!='Leased')"),
+    all(T.matches, [M.lead, M.community, M.unit, M.status, M.tours], "OR({Status}='Loved',{Status}='Liked',{Tours}!='')"),
+    all(T.texts, [XT.title, XT.kind, XT.message, XT.phone, XT.status, XT.drafted], "AND({Status}='Pending',{Kind}='Post-tour')"),
+  ]);
+  const name = Object.fromEntries(leads.map((r) => [r.id, r.fields[L.name] || '']));
+  const who = (t) => name[ids(t.fields[TO.lead])[0]] || '';
+  const st = (t) => sel(t.fields[TO.status]);
+  const byTime = (a, b) => String(a.fields[TO.time] || '9').localeCompare(String(b.fields[TO.time] || '9'));
+  const today = tours.filter((t) => Number(t.fields[TO.isToday]) === 1 && !['Toured', 'Cancelled'].includes(st(t))).sort(byTime)
+    .map((t) => ({ id: t.id, community: commName(t), time: clock(t.fields[TO.time]), who: who(t), hasEmail: !!String(t.fields[TO.email] || '').trim() }));
+  const sends = tours.filter((t) => st(t) === 'Draft Ready' && t.fields[TO.time] && Date.parse(t.fields[TO.time]) > Date.now() - 3600000).sort(byTime)
+    .map((t) => ({ id: t.id, community: commName(t), who: who(t), when: when(t.fields[TO.time]), email: String(t.fields[TO.email] || ''), preview: String(t.fields[TO.reqEmail] || '') }));
+  const open = (t) => !['Cancelled', 'Toured'].includes(st(t));
+  const touring = leads.filter((r) => {
+    const s = sel(r.fields[L.stage]);
+    return s === 'Touring' || (s !== 'Applied' && tours.some((t) => ids(t.fields[TO.lead]).includes(r.id) && open(t)));
+  }).sort((a, b) => String(a.fields[L.name] || '').localeCompare(String(b.fields[L.name] || ''))).map((r) => {
+    const lt = tours.filter((t) => ids(t.fields[TO.lead]).includes(r.id)).sort(byTime);
+    const lm = matches.filter((m) => ids(m.fields[M.lead]).includes(r.id));
+    const toured = lm.filter((m) => ids(m.fields[M.tours]).length);
+    const choices = (toured.length ? toured : lm.filter((m) => ['Loved', 'Liked'].includes(sel(m.fields[M.status])))).map((m) => ({ id: m.id, label: `${m.fields[M.community] || ''} #${m.fields[M.unit] || ''}` }));
+    return {
+      id: r.id, name: r.fields[L.name] || 'Unnamed', stage: sel(r.fields[L.stage]), number: r.fields[L.number] || '', summary: r.fields[L.searchSummary] || '', choices,
+      tours: lt.map((t) => ({ id: t.id, community: String(t.fields[TO.community] || ''), status: st(t), time: t.fields[TO.time] || '', when: when(t.fields[TO.time]), past: t.fields[TO.time] ? Date.parse(t.fields[TO.time]) < Date.now() : false, reaction: sel(t.fields[TO.reaction]), why: t.fields[TO.why] || '', units: (Array.isArray(t.fields[TO.units]) ? t.fields[TO.units].length : 0) })),
+    };
+  });
+  const post = texts.sort((a, b) => String(a.fields[XT.drafted] || '').localeCompare(String(b.fields[XT.drafted] || '')))
+    .map((x) => ({ id: x.id, title: x.fields[XT.title] || '', kind: sel(x.fields[XT.kind]), drafted: String(x.fields[XT.drafted] || '').slice(0, 10), phone: x.fields[XT.phone] || '', message: x.fields[XT.message] || '' }));
+  return json({ today, sends, touring, post });
+}
+async function leadLog(leadId, text, extra = {}) {
+  if (!leadId) return;
+  const cur = await at(`${T.leads}/${leadId}?returnFieldsByFieldId=true`);
+  const log = String(cur.fields[L.log] || '');
+  const f = { [L.log]: `${stamp()} · ${text}` + (log ? `\n${log}` : ''), ...(typeof extra === 'function' ? extra(cur.fields) : extra) };
+  await at(`${T.leads}/${leadId}`, { method: 'PATCH', body: JSON.stringify({ fields: f, typecast: true }) });
+}
+async function tourHook(body) {
+  const r = await fetch(await setting('tour_hook'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: await setting('tour_token'), ...body }) });
+  const t = await r.text();
+  try { return !!JSON.parse(t).ok; } catch { return false; }
+}
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>');
+async function tourAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const t = await at(`${T.tours}/${id}?returnFieldsByFieldId=true`);
+  const f = t.fields; const comm = commName(t); const leadId = ids(f[TO.lead])[0];
+  const patch = (fields) => at(`${T.tours}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  switch (b.action) {
+    case 'time': {
+      const iso = String(b.iso || '');
+      if (Number.isNaN(Date.parse(iso))) return json({ error: 'bad time' }, 400);
+      await patch({ [TO.time]: new Date(iso).toISOString() });
+      await leadLog(leadId, `Tour set: ${f[TO.community] || comm} ${when(iso)}`, (lf) => (EARLY_T.includes(sel(lf[L.stage])) ? { [L.stage]: 'Touring' } : {}));
+      return json({ ok: true, said: `Tour set: ${comm} · drafting the request email` });
+    }
+    case 'react': {
+      const r = String(b.r || '');
+      if (!['Loved it', 'Maybe', 'Not for me'].includes(r)) return json({ error: 'bad reaction' }, 400);
+      await patch({ [TO.reaction]: r, [TO.status]: 'Toured' });
+      await leadLog(leadId, `Toured ${f[TO.community] || comm}: ${r}`);
+      return json({ ok: true, said: `${comm}: ${r}` });
+    }
+    case 'why':
+      await patch({ [TO.why]: String(b.text || '').slice(0, 300) });
+      return json({ ok: true, said: `Why saved for ${comm}` });
+    case 'send': {
+      const ok = await tourHook({ action: 'send', subject: 'Tour Request: ' + (f[TO.name] || '') }).catch(() => false);
+      if (!ok) return json({ error: `Not sent: couldn't send the ${comm} tour request. Check nashapartments Drafts and Sent before trying again.` }, 502);
+      await patch({ [TO.status]: 'Request Sent' });
+      await leadLog(leadId, `Tour request sent to ${comm} for ${when(f[TO.time])}`);
+      return json({ ok: true, said: `Tour request sent to ${comm}` });
+    }
+    case 'alreadySent':
+      await patch({ [TO.status]: 'Request Sent' });
+      return json({ ok: true, said: `${comm} marked sent` });
+    case 'late': {
+      const mins = [5, 10, 15, 20].includes(Number(b.mins)) ? Number(b.mins) : 0;
+      const to = String(f[TO.email] || '').trim();
+      if (!mins || !to) return json({ error: 'No community email on file.' }, 400);
+      const lead = leadId ? await at(`${T.leads}/${leadId}?returnFieldsByFieldId=true`) : null;
+      const firstN = String(lead?.fields[L.name] || '').trim().split(/\s+/)[0] || 'my client';
+      const at12 = clock(f[TO.time]).replace(/\s?[AP]M$/i, '');
+      const html = esc(`Hi ${comm.replace(/^the\s+/i, '')} team,\n\nQuick heads-up: ${firstN} and I are running about ${mins} minutes behind for our ${at12} tour, but we're on our way. Thanks for your patience!`);
+      const ok = await tourHook({ action: 'late', subject: 'Tour Request: ' + (f[TO.name] || ''), lateSubject: `Running about ${mins} minutes late: ${firstN}'s ${at12} tour`, to, html }).catch(() => false);
+      if (!ok) return json({ error: `The running-late email to ${comm} didn't go out. Try again, or call them.` }, 502);
+      await leadLog(leadId, `Running ${mins} min late email sent to ${comm}`);
+      return json({ ok: true, said: `Sent: running ${mins} min late → ${comm}` });
+    }
+    default:
+      return json({ error: 'bad action' }, 400);
+  }
+}
+async function textAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const x = await at(`${T.texts}/${id}?returnFieldsByFieldId=true`);
+  const who = String(x.fields[XT.title] || '').split(' · ')[0];
+  if (b.action === 'skip') {
+    await at(`${T.texts}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [XT.status]: 'Skipped' }, typecast: true }) });
+    return json({ ok: true, said: `Skipped ${x.fields[XT.title] || 'text'}` });
+  }
+  if (b.action !== 'send') return json({ error: 'bad action' }, 400);
+  const body = String(b.message || '').trim().slice(0, 1500);
+  const ten = String(x.fields[XT.phone] || '').replace(/\D/g, '').slice(-10);
+  if (ten.length !== 10) return json({ error: `${who} has no 10-digit phone number.` }, 400);
+  if (!body) return json({ error: 'The message is empty.' }, 400);
+  const r = await fetch(await setting('text_hook'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: '+1' + ten, message: body, name: who, kind: 'Client ' + sel(x.fields[XT.kind]) }) });
+  if (!r.ok) return json({ error: `The text didn't go out (texting service answered ${r.status}). Nothing was marked sent.` }, 502);
+  const fields = { [XT.status]: 'Sent' };
+  if (body !== String(x.fields[XT.message] || '').trim()) fields[XT.message] = body;
+  await at(`${T.texts}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) });
+  return json({ ok: true, said: `Texted ${who}` });
+}
+
 // ---------- push alerts ----------
 async function subscribe(req) {
   const b = await req.json().catch(() => ({}));
@@ -315,6 +461,11 @@ export default async (req) => {
     if (path === 'day') return await day();
     if (path === 'leads') return await leadsList();
     if (path === 'searching') return await searching();
+    if (path === 'tours') return await toursPage();
+    const tm = path.match(/^tours\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (tm && req.method === 'POST') return await tourAct(req, tm[1]);
+    const xm = path.match(/^texts\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (xm && req.method === 'POST') return await textAct(req, xm[1]);
     const mm = path.match(/^matches\/(rec[A-Za-z0-9]{14})\/act$/);
     if (mm && req.method === 'POST') return await matchAct(req, mm[1]);
     if (path === 'push/subscribe' && req.method === 'POST') return await subscribe(req);
