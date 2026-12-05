@@ -103,8 +103,8 @@ async function login(req) {
 
 async function day() {
   const [leads, tours, texts, posts, runs] = await Promise.all([
-    all(T.leads, LIST_FIELDS, LEAD_FORMULA),
-    all(T.tours, [TO.status, TO.time, TO.isToday], "AND({Status}!='Cancelled',{Status}!='Toured')"),
+    all(T.leads, LIST_FIELDS.concat([L.lastReply]), LEAD_FORMULA),
+    all(T.tours, [TO.status, TO.time, TO.isToday, TO.community], "AND({Status}!='Cancelled',{Status}!='Toured')"),
     all(T.texts, [X.kind, X.status], "{Status}='Pending'"),
     all(T.posts, [PQ.status, PQ.drafted], "OR({Status}='Suggested',{Status}='Ready')"),
     all(T.runs, [MR.date, MR.doneAt], "IS_AFTER({Date},DATEADD(TODAY(),-60,'days'))"),
@@ -112,7 +112,14 @@ async function day() {
   const reason = (r) => r.fields[L.reason] || '';
   const week = new Date(Date.now() - 7 * 86400000).toISOString();
   const now = Date.now();
+  const PRI = [/Lost check back/, /Tour today/, /Texted back|Re-engaged/, /Call today/, /Needs a tour time/, /Log tour reaction/, /New today/, /Follow-up/, /SparkAPT/];
+  const pri = (r) => { const i = PRI.findIndex((re) => re.test(r)); return i < 0 ? 99 : i; };
+  const waiting = leads.filter((r) => reason(r)).sort((a, b) => pri(reason(a)) - pri(reason(b)) || String(a.fields[L.name] || '').localeCompare(String(b.fields[L.name] || '')));
+  const top = waiting[0];
+  const todayTours = tours.filter((t) => Number(t.fields[TO.isToday]) === 1).sort((a, b) => String(a.fields[TO.time] || '').localeCompare(String(b.fields[TO.time] || '')));
   return json({
+    next: top ? { id: top.id, name: top.fields[L.name] || '', reason: reason(top), lastReply: String(top.fields[L.lastReply] || '').slice(0, 140) } : null,
+    tourList: todayTours.slice(0, 4).map((t) => ({ community: t.fields[TO.community] || '', time: t.fields[TO.time] || '' })),
     today: ctDate(0),
     reply: leads.filter((r) => /New today|Texted back|Re-engaged/.test(reason(r))).length,
     follow: leads.filter((r) => reason(r) && !/New today|Texted back|Re-engaged|SparkAPT/.test(reason(r))).length,
