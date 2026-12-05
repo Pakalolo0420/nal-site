@@ -4,6 +4,7 @@
 // Netlify's environment; nothing is cached or copied. Only whitelisted fields leave the function.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { at, json } from '../lib/airtable.mjs';
+import { DEV, okEndpoint, publicKey, devices, send } from '../lib/push.mjs';
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '57667287146-hcb6chqpes323s3rmpv0pb66sr76lmpf.apps.googleusercontent.com';
 const ALLOWED = ['andres@nashapts.com'];
@@ -238,17 +239,38 @@ async function act(req, id) {
   return json({ ok: true, said: text });
 }
 
+// ---------- push alerts ----------
+async function subscribe(req) {
+  const b = await req.json().catch(() => ({}));
+  const ep = String(b.endpoint || '');
+  if (!okEndpoint(ep)) return json({ error: 'That push address isn’t supported.' }, 400);
+  const list = await devices();
+  if (!list.some((r) => r.fields[DEV.endpoint] === ep)) {
+    if (list.length >= 10) return json({ error: 'Too many phones signed up. Delete one in App Devices.' }, 400);
+    await at(DEV.table, { method: 'POST', body: JSON.stringify({ records: [{ fields: { [DEV.endpoint]: ep, [DEV.device]: String(b.device || '').slice(0, 80) } }] }) });
+  }
+  return json({ ok: true });
+}
+async function lastAlert() {
+  const list = await devices();
+  const newest = list.filter((r) => r.fields[DEV.alert]).sort((a, b) => String(b.fields[DEV.sent] || '').localeCompare(String(a.fields[DEV.sent] || '')))[0];
+  try { return json(newest ? JSON.parse(newest.fields[DEV.alert]) : { title: 'NashApts', body: 'Something needs you', url: '/app/' }); } catch { return json({ title: 'NashApts', body: 'Something needs you', url: '/app/' }); }
+}
+
 export default async (req) => {
   const path = new URL(req.url).pathname.replace(/^\/api\/app\/?/, '');
   try {
     if (path === 'login' && req.method === 'POST') return await login(req);
     if (path === 'logout') return new Response('{"ok":true}', { headers: { 'content-type': 'application/json', 'set-cookie': cookie('', 0) } });
-    if (path === 'config') return json({ clientId: GOOGLE_CLIENT_ID.startsWith('__') ? '' : GOOGLE_CLIENT_ID });
+    if (path === 'config') return json({ clientId: GOOGLE_CLIENT_ID.startsWith('__') ? '' : GOOGLE_CLIENT_ID, vapid: publicKey() });
     const email = who(req);
     if (!email) return json({ error: 'signed out' }, 401);
     if (path === 'me') return json({ email });
     if (path === 'day') return await day();
     if (path === 'leads') return await leadsList();
+    if (path === 'push/subscribe' && req.method === 'POST') return await subscribe(req);
+    if (path === 'push/alert') return await lastAlert();
+    if (path === 'push/test' && req.method === 'POST') return json(await send({ title: 'NashApts alerts are on', body: 'You’ll get a ping when a lead texts back and a tour list each morning.', url: '/app/' }));
     const m = path.match(/^leads\/(rec[A-Za-z0-9]{14})(\/act)?$/);
     if (m && !m[2] && req.method === 'GET') return await lead(m[1]);
     if (m && m[2] && req.method === 'POST') return await act(req, m[1]);
