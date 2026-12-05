@@ -72,7 +72,7 @@ function Tabs(props) {
   return html`<nav class="tabs" aria-label="Main">
     ${tab('/app/', '☀', 'My Day', p === '/app/' || p === '/app', 0)}
     ${tab('/app/leads', '◉', 'Leads', p.startsWith('/app/leads'), props.badge)}
-    ${tab(AT + PAGES.searching, '⌕', 'Searching', false, 0)}
+    ${tab('/app/searching', '⌕', 'Searching', p.startsWith('/app/searching'), 0)}
     ${tab(AT + PAGES.tours, '⌖', 'Tours', false, 0)}
     ${tab(AT + PAGES.leased, '⚿', 'Leased', false, 0)}
   </nav>`;
@@ -154,7 +154,7 @@ function MyDay(props) {
     { k: 'reply', l: 'Replies waiting', n: d.reply, w: 'New, texted back, re-engaged', href: '/app/leads?v=today' },
     { k: 'follow', l: 'Follow-ups and calls due', n: d.follow, w: 'Leads waiting on me', href: '/app/leads?v=today' },
     { k: 'tag', l: 'Marketplace leads to tag', n: d.tag, w: 'Leads page in Airtable', href: AT + 'pagzA8YZRuu2eiEuJ' },
-    { k: 'lists', l: 'Lists to approve', n: d.lists, w: 'Searching', href: AT + PAGES.searching },
+    { k: 'lists', l: 'Lists to approve', n: d.lists, w: 'Searching', href: '/app/searching' },
     { k: 'tours', l: d.tourSends ? `Tours today · ${d.tourSends} request${d.tourSends === 1 ? '' : 's'} to send` : 'Tours today', n: d.toursToday + d.tourSends, w: tours || 'Tours', href: AT + PAGES.tours },
     { k: 'post', l: 'Post-tour texts', n: d.postTour, w: 'Tours', href: AT + PAGES.tours },
     { k: 'applied', l: 'Applications out', n: d.applied, w: 'Mark Leased ✓ when approved', href: AT + PAGES.leased },
@@ -229,7 +229,75 @@ function Leads(props) {
       <div style="min-width:0"><div class="nm">${r.name}</div><div class="rs">${mode === 'today' ? r.reason : r.stage || 'No stage'}${r.followUp ? ` · follow up ${r.followUp.slice(5).replace('-', '/')}` : ''}</div></div>
       <span class=${'d' + (mode === 'all' && r.days >= 3 ? ' stale' : '')}>${r.days}d ›</span>
     </${Link}>`)}
-    <a class="next" href=${AT + PAGES.searching} target="_blank" rel="noreferrer"><span>Next: Searching</span><span>›</span></a>
+    <${Link} class="next" href="/app/searching"><span>Next: Searching</span><span>›</span></${Link}>
+  </main>`;
+}
+
+// ---------- Searching (stage 2) ----------
+const shortDay = (iso) => { if (!iso) return ''; const [y, mo, d] = String(iso).slice(0, 10).split('-').map(Number); return new Date(Date.UTC(y, mo - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }); };
+function Searching(props) {
+  const [leads, setLeads] = useState(null);
+  const [err, setErr] = useState('');
+  const [open, setOpen] = useState({ id: '', what: '' });
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [notes, setNotes] = useState([]);
+  const load = () => api('searching').then((x) => { setLeads(x.leads); setErr(''); }).catch((e) => setErr(e.message));
+  useEffect(load, []);
+  const toggle = (id, what) => { setConfirm(''); setOpen(open.id === id && open.what === what ? { id: '', what: '' } : { id, what }); };
+  const run = async (fn, after) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); if (after) after(); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
+  const flip = (l, u) => {
+    setLeads(leads.map((x) => (x.id !== l.id ? x : { ...x, units: x.units.map((y) => (y.id === u.id ? { ...y, include: !u.include } : y)) })));
+    api(`matches/${u.id}/act`, { action: 'include', on: !u.include }).catch((e) => { setErr(e.message); load(); });
+  };
+  const card = (l) => {
+    const f = first(l.name);
+    const on = l.units.filter((u) => u.include).sort((a, b) => a.rent - b.rent);
+    const off = l.units.filter((u) => !u.include).sort((a, b) => a.rent - b.rent);
+    const is = (w) => open.id === l.id && open.what === w;
+    const tel = String(l.number || '').replace(/[^0-9+]/g, '');
+    const review = `Hey ${f}, it's Andres. Here's the link to grab a time once you've had a chance to check in on your end. We'll go over and rank your apartment options together: ${SEARCH_REVIEW_LINK}`;
+    const sms = smsHref(l.number, review);
+    const unit = (u) => html`<div class=${'unit' + (u.include ? ' on' : '')} key=${u.id}>
+      <div class="u1"><div class="w"><b>${u.community}</b> ${u.unit ? html`<span class="meta">#${u.unit}</span>` : null}
+        <div class="meta">${[u.rent ? `$${u.rent.toLocaleString()}/mo` : '', u.sqft ? `${u.sqft} sq ft` : '', u.plan, u.avail ? `Avail ${shortDay(u.avail)}` : ''].filter(Boolean).join(' · ')}</div>
+        <div class="meta">${u.area}${u.skipped ? html` <span class="pill br">Search skipped it</span>` : null}</div></div>
+        <button class=${'b' + (u.include ? ' on' : '')} aria-pressed=${u.include} onClick=${() => flip(l, u)}>${u.include ? '♥ On list' : '+ Add'}</button></div>
+      ${(u.notes || u.link) && html`<div class="u2">${u.notes ? html`<button class="lnk" onClick=${() => setNotes(notes.includes(u.id) ? notes.filter((x) => x !== u.id) : notes.concat(u.id))}>${notes.includes(u.id) ? '▾ Notes' : '▸ Notes'}</button>` : null}${u.link ? html`<a class="lnk" href=${u.link} target="_blank" rel="noreferrer">SparkAPT ↗</a>` : null}</div>`}
+      ${notes.includes(u.id) && html`<div class="meta" style="white-space:pre-wrap;margin-top:4px">${u.notes}</div>`}
+    </div>`;
+    return html`<div class="card" style="margin-bottom:10px" key=${l.id}>
+      <${Link} class="nm" href=${'/app/leads/' + l.id}>${l.name} ›</${Link}>
+      ${l.summary && html`<div class="meta">${l.summary}</div>`}
+      <div style="margin-top:8px">${l.ready ? html`<span class="pill g">List ready · ${on.length} on it</span>` : html`<span class="pill">${l.spark || 'No SparkAPT search yet'}</span>`}${l.tours.length ? html`<span class="pill br">${l.tours.length} tour${l.tours.length === 1 ? '' : 's'} started</span>` : null}${l.followUp ? html`<span class="pill">Follow up ${String(l.followUp).slice(5, 10).replace('-', '/')}</span>` : null}</div>
+      <div class="btns" style="margin-top:8px">
+        ${l.ready && html`<button class=${'b' + (is('list') ? ' on' : ' p')} onClick=${() => toggle(l.id, 'list')}>Review list</button>`}
+        ${l.tourable.length > 0 && html`<button class=${'b' + (is('tour') ? ' on' : '')} onClick=${() => toggle(l.id, 'tour')}>Book tour</button>`}
+        <button class=${'b' + (is('review') ? ' on' : '')} onClick=${() => toggle(l.id, 'review')}>Review link</button>
+        ${tel && html`<a class="b" href=${'tel:' + tel}>Call</a>`}
+      </div>
+      ${is('list') && html`<div class="sec"><h3>List to send · ${on.length} of ${l.units.length}</h3>
+        <p class="meta" style="margin:0 2px 8px">Units on the list go to ${f}. Tap ♥ to take one off or + to add it back.</p>
+        ${on.map(unit)}
+        ${off.length ? html`<h3 style="margin-top:12px">Not on the list (${off.length})</h3>${off.map(unit)}` : null}
+        <div class="btns" style="margin-top:10px">${confirm !== l.id
+          ? html`<button class="b p" disabled=${busy || !on.length} onClick=${() => setConfirm(l.id)}>Send ${on.length} unit${on.length === 1 ? '' : 's'} to ${f}</button>`
+          : html`<button class="b p" disabled=${busy} onClick=${() => run(() => api(`leads/${l.id}/act`, { action: 'sendList', n: on.length }), () => { setConfirm(''); setOpen({ id: '', what: '' }); })}>Yes, send ${on.length}</button><button class="b" onClick=${() => setConfirm('')}>Cancel</button>`}</div>
+        ${confirm === l.id && html`<p class="meta">Sends in SparkAPT right away (about 2–4 min, from Minilolo). If Minilolo is off, the 2-hourly job sends it.</p>`}
+      </div>`}
+      ${is('tour') && html`<div class="sec"><p class="meta" style="margin:0 2px 8px">Communities ${f} loved or liked. One tap starts the tour; set the time on Tours.</p>
+        <div class="btns">${l.tourable.map((t) => html`<button class="b" disabled=${busy} onClick=${() => run(() => api(`matches/${t.id}/act`, { action: 'tour' }))}>+ ${t.community}</button>`)}</div></div>`}
+      ${is('review') && html`<div class="sec"><div class="reply">${review}</div>
+        <div class="btns">${sms ? html`<a class="b p" href=${sms} onClick=${() => setTimeout(() => run(() => api(`leads/${l.id}/act`, { action: 'reviewSent' }), () => setOpen({ id: '', what: '' })), 600)}>Open in Messages</a>` : html`<span class="meta">No 10-digit number on file.</span>`}<button class="b" onClick=${() => toggle(l.id, 'review')}>Cancel</button></div></div>`}
+      ${l.tours.length > 0 && html`<a class="meta" style="display:block;margin-top:8px;text-decoration:underline" href=${AT + PAGES.tours} target="_blank" rel="noreferrer">Tours: ${l.tours.join(', ')} · set times on Tours ›</a>`}
+    </div>`;
+  };
+  return html`<main>
+    ${err && html`<div class="err">${err}</div>`}
+    ${!leads && !err ? html`<div class="empty">Loading searches…</div>` : null}
+    ${leads && html`<section class="sec"><h3>Leads searching (${leads.length})</h3>
+      ${!leads.length ? html`<div class="empty">No one is searching right now. Leads land here when you tap Searching on a lead.</div>` : leads.map(card)}</section>`}
+    <a class="next" href=${AT + PAGES.tours} target="_blank" rel="noreferrer"><span>Next: Tours</span><span>›</span></a>
   </main>`;
 }
 
@@ -270,7 +338,7 @@ function LeadCard(props) {
       ${l.reason && html`<div class="reason">${l.reason}</div>`}
       ${l.lastReply && html`<div class="reply">“${l.lastReply}”<div class="meta">${fmtWhen(l.lastReplyAt)}</div></div>`}
       ${l.searchSummary && html`<div class="summary">${l.searchSummary}</div>`}
-      ${l.spark === 'Matches Ready' && html`<a class="pill g" href=${AT + PAGES.searching} target="_blank" rel="noreferrer">📋 SparkAPT list ready · review on Searching ›</a>`}
+      ${l.spark === 'Matches Ready' && html`<${Link} class="pill g" href="/app/searching">📋 SparkAPT list ready · review on Searching ›</${Link}>`}
       ${l.tours.length ? html`<div style="margin:6px 0">${l.tours.map((t) => html`<span class="pill br">${t.community}${t.time ? ' · ' + fmtWhen(t.time) : ''}</span>`)}</div>` : null}
       <div class="btns" style="margin-top:10px">
         <button class=${'b' + (panel === 'text' ? ' on' : ' p')} disabled=${!phone} onClick=${() => toggle('text', l.textMessage || `Hey ${first(l.name)}, it's Andres.`)}>Text</button>
@@ -383,6 +451,9 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/searching')) {
+    head = html`<${Header} kicker="Stage 2 of 5" title="Searching" />`;
+    body = html`<${Searching} toast=${setToast} />`;
   } else if (p.startsWith('/app/leads')) {
     head = html`<${Header} kicker="Stage 1 of 5" title="Leads" />`;
     body = html`<${Leads} setBadge=${setBadge} />`;
@@ -405,6 +476,12 @@ function demo(path) {
   ];
   if (path === 'day') return Promise.resolve({ today: ctDate(0), reply: 2, follow: 1, tag: 0, lists: 1, toursToday: 1, tourSends: 1, postTour: 0, clientTexts: 0, applied: 0, review: 2, publish: 19, runs: [{ date: ctDate(-1) }], next: { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', reason: 'Texted back', lastReply: 'Saturday works! Can we see Eleven North first?' }, tourList: [{ community: 'Eleven North', time: '11:00 AM' }] });
   if (path === 'leads') return Promise.resolve({ leads });
+  if (path === 'searching') return Promise.resolve({ leads: [
+    { id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', summary: '2 bd · $1,800 · Germantown · move 1/15', spark: 'Matches Ready', ready: true, followUp: '2026-12-07', tours: ['Eleven North'], tourable: [{ id: 'recM0000000000009', community: 'The Sample Lofts', status: 'Loved' }], units: [
+      { id: 'recM0000000000001', community: 'Eleven North', unit: '412', rent: 1795, sqft: 1040, plan: 'B2', avail: '2027-01-10', area: 'Germantown', skipped: false, include: true, link: 'https://app.sparkapt.com', notes: '6 weeks free on 13 months' },
+      { id: 'recM0000000000002', community: 'Demo Flats', unit: '208', rent: 1720, sqft: 980, plan: 'B1', avail: '2027-01-02', area: 'Salemtown', skipped: false, include: true, link: '', notes: '' },
+      { id: 'recM0000000000003', community: 'Example Yards', unit: '1103', rent: 1910, sqft: 1102, plan: 'B4', avail: '2027-01-20', area: 'North Gulch', skipped: true, include: false, link: '', notes: '' } ] },
+    { id: 'recAAAAAAAAAAAAA2', name: 'Sample Lead', number: '6155550101', summary: '1 bd · $1,500 · The Nations', spark: 'Queued', ready: false, followUp: '', tours: [], tourable: [], units: [] } ] });
   const m = path.match(/^leads\/(rec\w+)$/);
   if (m) { const r = leads.find((x) => x.id === m[1]) || leads[0]; return Promise.resolve({ ...r, number: '6155550100', searchSummary: '2 bd · $1,800 · Germantown · move 1/15', lastReply: 'Saturday works! Can we see Eleven North first?', lastReplyAt: new Date().toISOString(), textMessage: 'Perfect, I’ll set Eleven North for Saturday at 11 and send you the time.', meeting: '', searchReview: '', log: '12/4 9:02 AM · Texted\n12/2 4:10 PM · Called', fit: [], doneToday: false, tours: [{ community: 'Eleven North', time: '', status: 'Draft' }] }); }
   return Promise.resolve({ ok: true, said: 'Saved (demo)' });
