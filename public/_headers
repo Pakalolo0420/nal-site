@@ -7,3 +7,10 @@
   X-Robots-Tag: noindex, nofollow
   Referrer-Policy: strict-origin
   Cache-Control: no-cache
+
+# Dashboard app: private, never indexed, never cached, never leaks its URLs to other sites.
+/app/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: strict-origin
+  Cache-Control: no-cache
+  X-Frame-Options: DENY
