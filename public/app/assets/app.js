@@ -268,7 +268,7 @@ function SignIn(props) {
 }
 
 // ---------- lazy pages ----------
-const LOADERS = { stages: () => import('./stages.js'), clients: () => import('./clients.js'), business: () => import('./business.js'), call: () => import('./call.js') };
+const LOADERS = { stages: () => import('./stages.js'), clients: () => import('./clients.js'), business: () => import('./business.js'), call: () => import('./call.js'), shoots: () => import('./shoots.js') };
 const loaded = {};
 function Lazy(props) {
   // One wrapper is reused as you switch tabs, so track which module is loaded rather than holding the last one.
@@ -321,6 +321,9 @@ function App() {
   } else if (p.startsWith('/app/todos')) {
     head = html`<${Header} kicker="Nashapts · Business" title="Business to-dos" />`;
     body = html`<${Lazy} mod="business" name="Todos" toast=${setToast} />`;
+  } else if (p.startsWith('/app/shoots')) {
+    head = html`<${Header} kicker="Nashapts · Business" title="Shoots" />`;
+    body = html`<${Lazy} mod="shoots" name="Shoots" toast=${setToast} />`;
   } else if (p.startsWith('/app/posts')) {
     head = html`<${Header} kicker="Nashapts · Business" title="Post Queue" />`;
     body = html`<${Lazy} mod="business" name="PostQueue" toast=${setToast} />`;
