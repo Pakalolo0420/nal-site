@@ -63,7 +63,7 @@ function Header(props) {
     ${props.back && html`<button class="back" aria-label="Back" onClick=${() => (history.length > 1 ? history.back() : go('/app/leads'))}>‹</button>`}
     <div class="k">${props.kicker}</div>
     <h1>${props.title}</h1>
-    <a class="add" aria-label="Quick Add" href=${AT + PAGES.quickAdd} target="_blank" rel="noreferrer">+</a>
+    <${Link} class="add" aria-label="Quick Add" href="/app/add">+</${Link}>
   </header>`;
 }
 function Tabs(props) {
@@ -148,7 +148,7 @@ function MyDay(props) {
   const hello = hr < 12 ? 'Good morning, Andres' : hr < 17 ? 'Good afternoon, Andres' : 'Good evening, Andres';
   const date = new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' });
   const head = html`<header class="hd home"><div class="k">${hello}</div><h1>My Day</h1><div class="ln">${date}${wx ? ` · ${wx}` : ''}</div>
-    <a class="add" aria-label="Quick Add" href=${AT + PAGES.quickAdd} target="_blank" rel="noreferrer">+</a></header>`;
+    <${Link} class="add" aria-label="Quick Add" href="/app/add">+</${Link}></header>`;
   if (err) return html`${head}<main><div class="err">${err}</div></main>`;
   if (!d) return html`${head}<main><div class="empty">Loading today…</div></main>`;
   const tours = (d.tourList || []).map((t) => `${t.community}${t.time ? ' ' + t.time : ''}`).join(' · ');
@@ -701,6 +701,75 @@ function Todos(props) {
   </main>`;
 }
 
+// ---------- Quick Add ----------
+const QA_SOURCES = ['Facebook Marketplace', 'Craigslist', 'Website', 'Instagram', 'Recruiter Referral', 'Past Client Referral', 'Referral', 'Corporate / Relocation', 'Facebook Group', 'Google Maps', 'BNA', 'Networking', 'Reddit', 'Tik Tok'];
+const QA_AREAS = ['Downtown', 'The Gulch', 'SoBro', 'Midtown', 'Music Row', 'West End', 'Germantown', 'North Nashville', 'East Nashville', '12 South', '8th Ave / Wedgewood-Houston', 'Berry Hill', 'Green Hills', 'The Nations', 'Sylvan Park / West Nashville', 'Bellevue', 'MetroCenter', 'Antioch / Cane Ridge', 'Hermitage / Donelson', 'Madison / Rivergate', 'Brentwood', 'Franklin / Cool Springs', 'Mt. Juliet', 'Murfreesboro / Smyrna', 'Hendersonville / Gallatin'];
+const helloText = (name, kind) => { const f = (name || '').trim().split(/\s+/)[0] || 'there'; const base = `Hey ${f}, it's Andres with Nashville Apartment Locator. Great meeting you! This is my number, so save it and text me anytime.`; return kind === 'Hello + search review link' ? `${base} Once you've had a chance to check in on your end, grab a time here and we'll go over and rank your options together: ${SEARCH_REVIEW_LINK}` : base; };
+const Chips = (props) => html`<div class="chips" style="flex-wrap:wrap">${props.options.map((o) => html`<button class=${'chip' + ((props.multi ? props.value.includes(o) : props.value === o) ? ' on' : '')} onClick=${() => props.onChange(props.multi ? (props.value.includes(o) ? props.value.filter((x) => x !== o) : props.value.concat(o)) : o)}>${o}</button>`)}</div>`;
+const NEW_LEAD = { name: '', phone: '', email: '', source: 'Facebook Marketplace', brand: 'Nashville Apartment Locator', stage: 'New', detail: '', welcome: false, hello: 'No text', message: '', edited: false, budget: '', beds: '', areas: [], from: '', by: '', dogs: '', cats: '', employer: '', job: '', notes: '' };
+function QuickAdd(props) {
+  const [tab, setTab] = useState(new URLSearchParams(location.search).get('t') === 'tour' ? 'tour' : 'lead');
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [last, setLast] = useState(null);
+  const [l, setL] = useState(NEW_LEAD); const [more, setMore] = useState(false);
+  const set = (k) => (e) => setL({ ...l, [k]: e.target.value });
+  const msg = l.edited ? l.message : helloText(l.name, l.hello);
+  const addLead = async () => { setBusy(true); setErr(''); try { const r = await api('quickadd/lead', { ...l, message: msg }); props.toast(r.said); setLast({ id: r.id, name: l.name }); setT({ ...NEW_T, leadId: r.id, leadName: l.name }); setL(NEW_LEAD); setMore(false); } catch (e) { setErr(e.message); } setBusy(false); };
+  const NEW_T = { leadId: '', leadName: '', q: '', units: [], community: '', propId: '', propName: '', name: '', other: '', day: '', time: '', backup: '', type: 'With Andres', notes: '', email: '' };
+  const [t, setT] = useState(NEW_T); const [leads, setLeads] = useState([]); const [groups, setGroups] = useState(null); const [pq, setPq] = useState(''); const [props2, setProps2] = useState([]); const [all, setAll] = useState(false);
+  useEffect(() => { if (tab !== 'tour' || t.leadId) return; const h = setTimeout(() => api('quickadd/leads?q=' + encodeURIComponent(t.q)).then((x) => setLeads(x.leads)).catch(() => {}), 250); return () => clearTimeout(h); }, [tab, t.q, t.leadId]);
+  useEffect(() => { setGroups(null); if (t.leadId) api('quickadd/units?lead=' + t.leadId).then((x) => setGroups(x.groups)).catch(() => setGroups([])); }, [t.leadId]);
+  useEffect(() => { if (pq.trim().length < 2) { setProps2([]); return; } const h = setTimeout(() => api('props?q=' + encodeURIComponent(pq.trim())).then((x) => setProps2(x.props)).catch(() => {}), 250); return () => clearTimeout(h); }, [pq]);
+  const toggleUnit = (u, g) => { if (t.community !== g.name) setT({ ...t, community: g.name, units: [u.id], propId: g.propId, propName: g.name }); else setT({ ...t, units: t.units.includes(u.id) ? t.units.filter((x) => x !== u.id) : t.units.concat(u.id) }); };
+  const addTour = async () => { setBusy(true); setErr(''); try { const r = await api('quickadd/tour', { leadId: t.leadId, units: t.units, propId: t.propId, name: t.name, other: t.other, iso: t.day && t.time ? ctLocalToIso(t.day, t.time) : '', backup: t.backup, type: t.type, notes: t.notes, email: t.email }); props.toast(r.said); setT({ ...NEW_T, leadId: t.leadId, leadName: t.leadName }); } catch (e) { setErr(e.message); } setBusy(false); };
+  const vis = (g) => all ? g.items : g.items.filter((u) => !['Skipped', 'Not for me'].includes(u.status));
+  return html`<main>
+    <div class="seg"><button class=${tab === 'lead' ? 'on' : ''} onClick=${() => setTab('lead')}>Lead</button><button class=${tab === 'tour' ? 'on' : ''} onClick=${() => setTab('tour')}>Tour</button><a class="b" style="flex:1" href=${AT + PAGES.quickAdd} target="_blank" rel="noreferrer">Deal ↗</a></div>
+    ${err && html`<div class="err">${err}</div>`}
+    ${last && html`<div class="card" style="margin-bottom:10px"><span class="meta">Added </span><${Link} class="lnk" href=${'/app/leads/' + last.id}>${last.name} ›</${Link}> <button class="lnk" onClick=${() => setTab('tour')}>Add a tour for them</button></div>`}
+    ${tab === 'lead' && html`<div class="card">
+      <input type="text" placeholder="Name" value=${l.name} onInput=${set('name')} />
+      <div class="two" style="margin-top:8px"><input type="text" inputmode="tel" placeholder="Phone" value=${l.phone} onInput=${set('phone')} /><input type="email" placeholder="Email" value=${l.email} onInput=${set('email')} /></div>
+      <p class="meta" style="margin:10px 0 4px">Source</p><${Chips} options=${QA_SOURCES} value=${l.source} onChange=${(v) => setL({ ...l, source: v })} />
+      <input type="text" placeholder="Source detail (optional)" value=${l.detail} onInput=${set('detail')} />
+      <p class="meta" style="margin:10px 0 4px">Brand</p><${Chips} options=${['Nashville Apartment Locator', 'Best Nashville Apartments']} value=${l.brand} onChange=${(v) => setL({ ...l, brand: v })} />
+      <p class="meta" style="margin:10px 0 4px">Stage</p><${Chips} options=${['New', 'Reaching Out', 'Call Scheduled', 'Searching', 'Touring', 'Applied', 'Nurture']} value=${l.stage} onChange=${(v) => setL({ ...l, stage: v })} />
+      <p class="meta" style="margin:10px 0 4px">Text them now</p><${Chips} options=${['No text', 'Hello text', 'Hello + search review link']} value=${l.hello} onChange=${(v) => setL({ ...l, hello: v, edited: false })} />
+      ${l.hello !== 'No text' ? html`<textarea value=${msg} onInput=${(e) => setL({ ...l, message: e.target.value, edited: true })}></textarea><p class="meta">Sends from your phone through Make.</p>`
+        : html`<button class=${'b' + (l.welcome ? ' on' : '')} style="margin-top:6px" onClick=${() => setL({ ...l, welcome: !l.welcome })}>${l.welcome ? '✓ Automatic welcome text + follow-ups' : 'Automatic welcome text: off'}</button>`}
+      <button class="lnk" style="display:block;margin-top:10px" onClick=${() => setMore(!more)}>${more ? '▾' : '▸'} Search details</button>
+      ${more && html`<div>
+        <div class="two" style="margin-top:6px"><label class="meta">Budget $/mo<input type="text" inputmode="numeric" value=${l.budget} onInput=${(e) => setL({ ...l, budget: e.target.value.replace(/[^0-9]/g, '') })} /></label><label class="meta">Dogs / cats<div class="two"><input type="text" inputmode="numeric" value=${l.dogs} onInput=${set('dogs')} /><input type="text" inputmode="numeric" value=${l.cats} onInput=${set('cats')} /></div></label></div>
+        <p class="meta" style="margin:8px 0 4px">Bedrooms</p><${Chips} options=${['Studio', '1 Bedroom', '2 Bedrooms', '3 Bedrooms']} value=${l.beds} onChange=${(v) => setL({ ...l, beds: l.beds === v ? '' : v })} />
+        <div class="two"><label class="meta">Move from<input type="date" value=${l.from} onInput=${set('from')} /></label><label class="meta">Move by<input type="date" value=${l.by} onInput=${set('by')} /></label></div>
+        <p class="meta" style="margin:8px 0 4px">Areas</p><${Chips} multi=${true} options=${QA_AREAS} value=${l.areas} onChange=${(v) => setL({ ...l, areas: v })} />
+        <div class="two"><input type="text" placeholder="Employer" value=${l.employer} onInput=${set('employer')} /><input type="text" placeholder="Job" value=${l.job} onInput=${set('job')} /></div>
+        <textarea style="margin-top:8px" placeholder="Notes" value=${l.notes} onInput=${set('notes')}></textarea></div>`}
+      <div class="btns" style="margin-top:12px"><button class="b p" disabled=${busy || !l.name.trim() || (!l.phone.trim() && !l.email.trim())} onClick=${addLead}>${busy ? 'Adding…' : 'Add lead'}</button></div>
+    </div>`}
+    ${tab === 'tour' && html`<div class="card">
+      ${!t.leadId ? html`<input type="text" placeholder="Search lead by name or phone" value=${t.q} onInput=${(e) => setT({ ...t, q: e.target.value })} />
+        <p class="meta">${t.q ? 'Matches' : 'Touring and searching leads'}</p>
+        <div class="btns">${leads.map((x) => html`<button class="b" onClick=${() => setT({ ...t, leadId: x.id, leadName: x.name, q: '' })}>${x.name}<span class="meta" style="margin-left:6px">${x.stage}</span></button>`)}</div>`
+      : html`<div style="display:flex;justify-content:space-between;align-items:center"><b>${t.leadName}</b><button class="lnk" onClick=${() => setT(NEW_T)}>Change</button></div>
+        <p class="meta" style="margin:10px 0 4px">Their units</p>
+        ${groups === null ? html`<p class="meta">Loading…</p>` : !groups.length ? html`<p class="meta">No units on file. Pick a community below.</p>` : groups.filter((g) => vis(g).length).map((g) => html`<div style="margin-bottom:8px"><div class="meta"><b style="color:var(--cream)">${g.name}</b></div><div class="btns">${vis(g).map((u) => html`<button class=${'b' + (t.units.includes(u.id) ? ' on' : '')} style="min-height:38px;font-size:13px" onClick=${() => toggleUnit(u, g)}>#${u.unit || '—'} ${u.plan} ${u.rent ? '$' + Math.round(u.rent) : ''}${u.status ? ' · ' + u.status : ''}</button>`)}</div></div>`)}
+        ${groups && groups.length ? html`<button class="lnk" onClick=${() => setAll(!all)}>${all ? 'Hide skipped' : 'Show skipped and not-for-me'}</button>` : null}
+        ${!t.units.length && html`<div style="margin-top:8px">${t.propId ? html`<p class="meta">Community: <b style="color:var(--cream)">${t.propName}</b> <button class="lnk" onClick=${() => setT({ ...t, propId: '', propName: '' })}>change</button></p>`
+          : html`<input type="text" placeholder="Or search a community" value=${pq} onInput=${(e) => setPq(e.target.value)} /><div class="btns" style="margin-top:6px">${props2.map((x) => html`<button class="b" onClick=${() => { setT({ ...t, propId: x.id, propName: x.name }); setPq(''); }}>${x.name}</button>`)}</div>
+            <input type="text" style="margin-top:6px" placeholder="Or type the community name" value=${t.name} onInput=${(e) => setT({ ...t, name: e.target.value })} />`}</div>`}
+        <p class="meta" style="margin:10px 0 4px">Ideal time</p>
+        <div class="two"><input type="date" value=${t.day} onInput=${(e) => setT({ ...t, day: e.target.value })} /><input type="time" value=${t.time} onInput=${(e) => setT({ ...t, time: e.target.value })} /></div>
+        <input type="text" style="margin-top:6px" placeholder="Backup times (optional)" value=${t.backup} onInput=${(e) => setT({ ...t, backup: e.target.value })} />
+        <p class="meta" style="margin:10px 0 4px">Tour type</p><${Chips} options=${['With Andres', 'Client tours alone', 'Andres tours for client', 'Virtual']} value=${t.type} onChange=${(v) => setT({ ...t, type: v })} />
+        <input type="text" placeholder="Other units (optional)" value=${t.other} onInput=${(e) => setT({ ...t, other: e.target.value })} />
+        <input type="email" style="margin-top:6px" placeholder="Community email (if not on file)" value=${t.email} onInput=${(e) => setT({ ...t, email: e.target.value })} />
+        <textarea style="margin-top:6px" placeholder="Notes" value=${t.notes} onInput=${(e) => setT({ ...t, notes: e.target.value })}></textarea>
+        <div class="btns" style="margin-top:12px"><button class="b p" disabled=${busy || !t.day || !t.time || (!t.units.length && !t.propId && !t.name.trim())} onClick=${addTour}>${busy ? 'Adding…' : 'Add tour'}</button></div>
+        <p class="meta">The tour request to the community gets drafted in Gmail.</p>`}
+    </div>`}
+  </main>`;
+}
+
 // ---------- Lead card ----------
 function LeadCard(props) {
   const id = props.id;
@@ -851,6 +920,9 @@ function App() {
     const name = (listCache?.all || []).find((r) => r.id === m[1])?.name;
     head = html`<${Header} kicker="Stage 1 of 5 · Leads" title=${name || title || 'Lead'} back=${true} />`;
     body = html`<${LeadCard} key=${m[1]} id=${m[1]} toast=${setToast} setTitle=${setTitle} />`;
+  } else if (p.startsWith('/app/add')) {
+    head = html`<${Header} kicker="Nashapts" title="Quick Add" back=${true} />`;
+    body = html`<${QuickAdd} toast=${setToast} />`;
   } else if (p.startsWith('/app/todos')) {
     head = html`<${Header} kicker="Nashapts · Business" title="Business to-dos" />`;
     body = html`<${Todos} toast=${setToast} />`;
@@ -929,6 +1001,8 @@ function demo(path) {
     signups: [{ id: 'recQ0000000000002', name: 'Example Yards', status: 'Email sent', due: '2026-12-04', last: '12/1 9:00 AM · Locator email sent', phone: '6155550199', email: 'leasing@example.com', area: 'The Gulch', manager: 'Sample Mgmt' }],
     leasing: [{ id: 'recW0000000000001', ids: ['recW0000000000001'], community: 'Demo Flats', to: 'leasing@example.com', subject: 'Quick question', body: 'Hi team,\n\nIs the pet fee still $300?', qs: ['Pet fee: website says $300'] }],
     visits: [{ id: 'recQ0000000000001', name: 'Demo Flats', to: '', subject: 'Photo visit', body: 'Hi! Could I stop by…', plans: 'A1, B2', asked: '' }] });
+  if (path.startsWith('quickadd/leads')) return Promise.resolve({ leads: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', stage: 'Touring' }, { id: 'recAAAAAAAAAAAAA2', name: 'Sample Lead', stage: 'Searching' }] });
+  if (path.startsWith('quickadd/units')) return Promise.resolve({ groups: [{ name: 'Eleven North', propId: 'recQ0000000000001', items: [{ id: 'recM0000000000001', unit: '412', plan: 'B2', rent: 1795, status: 'Loved' }, { id: 'recM0000000000004', unit: '508', plan: 'B2', rent: 1830, status: 'Found' }] }] });
   if (path.startsWith('props')) return Promise.resolve({ props: [{ id: 'recQ0000000000001', name: 'Demo Flats' }] });
   if (path === 'leased') return Promise.resolve({
     applied: [{ id: 'recAAAAAAAAAAAAA1', name: 'Test Renter', number: '6155550100', link: 'https://example.com/apply', units: [{ id: 'recM0000000000001', name: 'Eleven North #412' }] }],
