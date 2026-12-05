@@ -577,11 +577,12 @@ async function clientList() {
   const rows = await all(CLI.table, [CLI.name, CLI.lComm, CLI.moveIn, CLI.stage, CLI.created], '');
   return json({ clients: rows.map((c) => ({ id: c.id, name: c.fields[CLI.name] || '', community: txtv(c.fields[CLI.lComm]), moveIn: String(c.fields[CLI.moveIn] || ''), stage: txtv(c.fields[CLI.stage]), created: c.fields[CLI.created] || '' })).filter((c) => c.name).sort((a, b) => String(b.created).localeCompare(String(a.created))) });
 }
-async function clientRecord(id) {
-  const q = new URLSearchParams({ returnFieldsByFieldId: 'true' });
-  const r = await at(`${CLI.table}/${id}?${q}`);
+// Generic record page: a spec of sections → editable fields, read through the same pass-through.
+async function recordJson(table, spec, id, nameField) {
+  const r = await at(`${table}/${id}?returnFieldsByFieldId=true`);
   const f = r.fields;
-  const pids = ids(f['fldzuG3kjazFFqApw']);
+  const propField = spec.flatMap((s) => s.f).find((x) => x[2] === 'prop');
+  const pids = propField ? ids(f[propField[0]]) : [];
   const props = pids.length ? await all(PROPS.table, [PROPS.name], byIds(pids.slice(0, 5))) : [];
   const val = (fid, type) => {
     const v = f[fid];
@@ -589,24 +590,56 @@ async function clientRecord(id) {
     if (type === 'select') return sel(v);
     if (type === 'checkbox') return !!v;
     if (type === 'long') return typeof v === 'string' ? v : '';
-    if (type === 'ro') return txtv(v);
+    if (type === 'percent') return v == null ? '' : Math.round(Number(v) * 10000) / 100;
+    if (type === 'ro' || type === 'romoney' || type === 'multi') return Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? x.name || '' : x)).filter((x) => x !== '' && x != null).join(', ') : (v && typeof v === 'object' ? v.url || v.name || '' : v ?? '');
     return v ?? '';
   };
-  return json({ id, name: f[CLI.name] || 'Client', sections: CF.map((s) => ({ title: s.title, fields: s.f.map(([fid, label, type, choices]) => ({ id: fid, label, type, choices: choices || null, value: val(fid, type) })) })) });
+  return { f, out: { id, name: f[nameField] || 'Record', sections: spec.map((s) => ({ title: s.title, fields: s.f.map(([fid, label, type, choices]) => ({ id: fid, label, type, choices: choices || null, value: val(fid, type) })) })) } };
 }
-async function clientSet(id, b) {
-  const spec = CF_ALL.find((x) => x[0] === b.field);
-  if (!spec || ['ro', 'prop'].includes(spec[2])) return json({ error: 'That field can’t be edited here.' }, 400);
-  const [fid, label, type, choices] = spec;
+async function recordSet(table, spec, id, b) {
+  const sp = spec.flatMap((s) => s.f).find((x) => x[0] === b.field);
+  if (!sp || ['ro', 'romoney', 'prop', 'multi'].includes(sp[2])) return json({ error: 'That field can’t be edited here.' }, 400);
+  const [fid, label, type, choices] = sp;
   let v = b.value;
   if (type === 'checkbox') v = !!v;
-  else if (type === 'number' || type === 'currency') v = v === '' || v == null ? null : Number(String(v).replace(/[^0-9.\-]/g, ''));
+  else if (['number', 'currency', 'percent'].includes(type)) { v = v === '' || v == null ? null : Number(String(v).replace(/[^0-9.\-]/g, '')); if (type === 'percent' && v != null) v = v / 100; }
   else if (type === 'date') v = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null;
   else if (type === 'select') { v = String(v || ''); if (v && !choices.includes(v)) return json({ error: 'bad choice' }, 400); v = v || null; }
+  else if (type === 'url') { v = String(v || '').trim(); if (v && !/^https?:\/\//.test(v)) v = 'https://' + v; v = v.slice(0, 500) || null; }
   else v = String(v ?? '').slice(0, type === 'long' ? 20000 : 500);
   if (typeof v === 'number' && Number.isNaN(v)) return json({ error: 'Not a number' }, 400);
-  await at(`${CLI.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [fid]: v }, typecast: true }) });
+  await at(`${table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [fid]: v }, typecast: true }) });
   return json({ ok: true, said: `${label} saved` });
+}
+async function clientRecord(id) { return json((await recordJson(CLI.table, CF, id, CLI.name)).out); }
+async function clientSet(id, b) { return recordSet(CLI.table, CF, id, b); }
+
+// ---------- Communities ----------
+const PF = [
+  { title: 'Overview', f: [['fldIpfMc3Hdr5dQ34', 'Neighborhood', 'select', ['Downtown', 'The Gulch', 'SoBro', 'Midtown', 'Music Row', 'West End', 'Germantown', 'North Nashville', 'East Nashville', '12 South', '8th Ave / Wedgewood-Houston', 'Berry Hill', 'Green Hills', 'The Nations', 'Sylvan Park / West Nashville', 'Bellevue', 'MetroCenter', 'Antioch / Cane Ridge', 'Hermitage / Donelson', 'Madison / Rivergate', 'Brentwood', 'Franklin / Cool Springs', 'Mt. Juliet', 'Murfreesboro / Smyrna', 'Hendersonville / Gallatin', 'Edge Hill', 'West Nashville', 'Madison', 'Hillsboro Village', 'Cool Springs', 'Metrocenter', 'Murfreesboro', 'Goodlettsville', 'Hermitage', 'Antioch', 'South Nashville', 'Hendersonville', 'Donelson', 'Brentioch', 'Watkins Park', 'Spring Hill', 'Hadley Park', 'Smyrna', 'Bordeaux', 'Franklin', "Talbot's Corner", 'Gallatin', 'Haynes', 'Whites Creek', 'Lenox Village', 'Parkwood', 'Old Hickory', 'TSU', 'Buena Vista', 'Cumberland Heights', 'Penington Bend']],
+    ['fldVy2axd8CyUuoa2', 'Address', 'address'], ['fldvIbVwY0pJryhYP', 'Rent range', 'text'], ['flddpqaMdR1Hhpcxz', 'Unit types', 'multi'], ['fldIlG8uIaO9H7EC7', 'Class', 'select', ['A', 'B', 'C']], ['fldroC1KQ8XrQk0F0', 'Building type', 'select', ['Garden', 'Mid-rise', 'High-rise', 'Townhome']], ['fldKCMmyCL9iKnrSN', 'Stories', 'number'], ['fldonH1b3cLTkSgDS', 'Management', 'text'], ['fldPtb7bve5Am4zeQ', 'Website', 'url'], ['fldj07hmW1JbwWFFt', 'Last visited', 'date'], ['fld8YTXGLqJIBokcp', 'Notice days', 'number']] },
+  { title: 'Leasing office', f: [['fldFoRrCgD1tt9zAD', 'Phone', 'phone'], ['fldn16abYExj6v4IG', 'Email', 'email']] },
+  { title: 'Specials', f: [['fldmERa7n9ce0dnho', 'Current specials', 'long'], ['fldOvs8OrCHgSqeL2', 'Updated', 'date'], ['fldUJ2nUSH0tj1tdu', 'Stale?', 'ro']] },
+  { title: 'Deal', f: [['fldiE5cNAAM6aOn84', 'Contract status', 'select', ['Contracted', 'Pays - No Contract', 'Pays - Realtor Fee', 'Pending', 'Does Not Pay', 'Unknown']], ['fld0fJ6Hl5ssgViL6', 'Fee type', 'select', ['% of Rent', 'Flat Fee']], ['fldsOwUAjrDE4EqBP', 'Fee %', 'percent'], ['fldXINHSzIrLLm7Ie', 'Flat fee', 'currency'], ['fldElNfbxy9aSmO66', 'Fee notes', 'long'], ['fldWvHzHezEmfu4ym', '# leases', 'ro'], ['fld98v030ZpTBg2cm', 'Total commission', 'romoney'], ['fld3nidQ8c3o0SvHx', 'Last lease', 'ro'], ['fldI8jYosqhSRU0ac', 'Avg days to pay', 'ro'], ['fldZnjOmutMi5Zyni', 'Sign-up status', 'select', ['Email drafted', 'Email sent', 'Talking', 'Agreement sent', 'Signed', 'Not interested']], ['fldr9bbzAn0jgN9Bo', 'Sign-up follow-up', 'date']] },
+  { title: 'Costs and screening', f: [['fldhOesgeVCuaKoyH', 'Monthly fees', 'currency'], ['fldtukFHjmVg10Sb8', 'Application', 'currency'], ['fld6WYzlqr1yy2WiW', 'Admin fee', 'currency'], ['fldaBoyXW23ns6MBI', 'Deposit', 'currency'], ['fld44hx2NXzlZXDAT', 'Itemized fees', 'long'], ['fld6c5AD3kmoKNev0', 'Income requirement', 'select', ['3X', '2.5X']], ['flddbQqrzydhhvhWi', 'Income restriction', 'select', ['Not Restricted', 'Restricted']], ['fldMUw7psVPqTnIQJ', 'Credit / background', 'select', ['Accepts Anyone', 'Accepts Bankruptcies', 'Accepts Evictions', 'Accepts Felonies', 'Accepts Unpaid Bills', 'Strict AF']], ['fldN7oIXKSjwMGPht', 'Guarantor company', 'select', ['LEAP', 'Liberty Rent', 'Both', 'Not Accepted']], ['fldUtGftJ2WVmmk0f', 'Screening company', 'text'], ['fldfnNZyBZEIWxB17', 'Pet restrictions', 'select', ['No Restrictions', 'Pet Interviews', 'Breed Restrictions', 'Weight Restrictions', 'Not Allowed']], ['fldLw1xQq60NgRlEB', 'Pet friendly', 'checkbox'], ['fldn6L9iUOCxzKKLP', 'Second-chance friendly', 'checkbox']] },
+  { title: 'Amenities and features', f: [['flduZzJdr1aVUEg52', 'Amenities', 'multi'], ['fldXfqpY6nDtLSNU3', 'Unit features', 'long']] },
+  { title: 'Notes', f: [['fldNGPbzZHh9Ti9lX', 'Notes', 'long']] },
+];
+const P2 = { name: 'fldjc93udqKVZKHum', hood: 'fldIpfMc3Hdr5dQ34', rent: 'fldvIbVwY0pJryhYP', status: 'fldiE5cNAAM6aOn84', specials: 'fldmERa7n9ce0dnho', pet: 'fldLw1xQq60NgRlEB', second: 'fldn6L9iUOCxzKKLP', plans: 'fld3LRQDewPQcqz6G', drive: 'fldtCyX4BgOuqbveT', map: 'fldKB0U8Zm5YFK0NY', photos: 'fldteG6t7KQibRhyH', leases: 'fldWvHzHezEmfu4ym' };
+const FP = { table: 'tblVZwCDe4tuXdR3A', plan: 'fldm9Az8o7QsfJ41k', name: 'fldqIr1Cf7JAOfr3R', beds: 'fldDqSNBmFgcTC7R7', baths: 'fldEvVIaH1A3wdQVh', sqft: 'fldtD9kRxLXupyZLk', sqftMax: 'fld9qVjo3u8ocs8jr', rent: 'fldMwDwRUazgVwh1O', checked: 'flddxGjlJmlmn1gU2', active: 'fldiLXNtcJA6t0F3X', img: 'fldrCLJOoKMAzMPjU', folder: 'fldiPXp5jBVObR0ei' };
+async function communityList() {
+  const rows = await all(PROPS.table, [P2.name, P2.hood, P2.rent, P2.status, P2.specials, P2.pet, P2.second, P2.leases], '');
+  return json({ communities: rows.map((r) => { const f = r.fields; return { id: r.id, name: f[P2.name] || '', hood: sel(f[P2.hood]), rent: f[P2.rent] || '', status: sel(f[P2.status]), special: String(f[P2.specials] || '').replace(/\s+/g, ' ').slice(0, 90), pet: !!f[P2.pet], second: !!f[P2.second], leases: Number(f[P2.leases]) || 0 }; }).filter((c) => c.name).sort((a, b) => a.name.localeCompare(b.name)) });
+}
+async function communityRecord(id) {
+  const { f, out } = await recordJson(PROPS.table, PF, id, P2.name);
+  const pids = ids(f[P2.plans]).slice(0, 60);
+  const plans = pids.length ? await all(FP.table, [FP.plan, FP.name, FP.beds, FP.baths, FP.sqft, FP.sqftMax, FP.rent, FP.checked, FP.active, FP.img, FP.folder], byIds(pids)) : [];
+  out.plans = plans.map((p) => { const g = p.fields; return { id: p.id, name: g[FP.name] || g[FP.plan] || 'Plan', beds: sel(g[FP.beds]), baths: g[FP.baths] ?? '', sqft: g[FP.sqft] ?? '', sqftMax: g[FP.sqftMax] ?? '', rent: g[FP.rent] ?? '', checked: g[FP.checked] || '', active: g[FP.active] !== false, img: g[FP.img] || '', folder: g[FP.folder] || '' }; })
+    .sort((a, b) => String(a.beds).localeCompare(String(b.beds)) || (Number(a.rent) || 9e9) - (Number(b.rent) || 9e9));
+  out.links = { drive: typeof f[P2.drive] === 'string' ? f[P2.drive] : '', map: typeof f[P2.map] === 'string' ? f[P2.map] : '' };
+  out.photos = (Array.isArray(f[P2.photos]) ? f[P2.photos] : []).slice(0, 12).map((a) => ({ thumb: a.thumbnails?.large?.url || a.url, url: a.url }));
+  return json(out);
 }
 
 // ---------- push alerts ----------
@@ -643,6 +676,10 @@ export default async (req) => {
     if (path === 'leased') return await leasedPage();
     if (path === 'clients') return await clientsPage();
     if (path === 'clients/all') return await clientList();
+    if (path === 'communities') return await communityList();
+    const pr = path.match(/^communities\/(rec[A-Za-z0-9]{14})(\/act)?$/);
+    if (pr && !pr[2] && req.method === 'GET') return await communityRecord(pr[1]);
+    if (pr && pr[2] && req.method === 'POST') { const b = await req.json().catch(() => ({})); return await recordSet(PROPS.table, PF, pr[1], b); }
     const cr = path.match(/^clients\/(rec[A-Za-z0-9]{14})$/);
     if (cr && req.method === 'GET') return await clientRecord(cr[1]);
     if (path === 'props') return await propSearch(new URL(req.url).searchParams.get('q'));
