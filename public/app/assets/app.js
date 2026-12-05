@@ -1,5 +1,5 @@
 // NashApts Dashboard app (nashapts.com/app): shell, My Day, Leads, lead card, sign-in, router. Other pages load on demand from stages.js, clients.js, business.js, call.js.
-import { AT, Alerts, CLOSED, Chips, DEMO, FIT, FOLLOW, Header, LOST, Link, PAGES, SEARCH_REVIEW_LINK, STAGE_ORDER, Tabs, TextCard, Toast, api, b64u, copyText, ctDate, ctLocalToIso, first, firstName, fmtWhen, go, html, money, prettyDay, priority, pushOK, pushOn, render, setRouter, setSignedOut, shortDay, smsHref, ten, useEffect, useMemo, useRef, useState } from './core.js';
+import { Notes, AT, Alerts, CLOSED, Chips, DEMO, FIT, FOLLOW, Header, LOST, Link, PAGES, SEARCH_REVIEW_LINK, STAGE_ORDER, Tabs, TextCard, Toast, api, b64u, copyText, ctDate, ctLocalToIso, first, firstName, fmtWhen, go, html, money, prettyDay, priority, pushOK, pushOn, render, setRouter, setSignedOut, shortDay, smsHref, ten, useEffect, useMemo, useRef, useState } from './core.js';
 
 let listCache = null; // last lead list, for ‹ › on the card
 // ---------- My Day ----------
@@ -178,9 +178,9 @@ function LeadCard(props) {
       <div class="meta">${l.stage || 'No stage'} · ${l.days}d in stage${l.followUp ? ` · follow up ${l.followUp}` : ''}</div>
       ${l.reason && html`<div class="reason">${l.reason}</div>`}
       ${l.lastReply && html`<div class="reply">“${l.lastReply}”<div class="meta">${fmtWhen(l.lastReplyAt)}</div></div>`}
-      ${l.searchSummary && html`<div class="summary">${l.searchSummary}</div>`}
+      ${l.searchSummary && html`<${Notes} text=${l.searchSummary} />`}
       ${l.spark === 'Matches Ready' && html`<${Link} class="pill g" href="/app/searching">📋 SparkAPT list ready · review on Searching ›</${Link}>`}
-      ${l.tours.length ? html`<div style="margin:6px 0">${l.tours.map((t) => html`<span class="pill br">${t.community}${t.time ? ' · ' + fmtWhen(t.time) : ''}</span>`)}</div>` : null}
+      ${l.tours.length ? html`<div style="margin:6px 0">${l.tours.map((t) => html`<span class=${'pill ' + (t.status === 'Confirmed' ? 'g' : 'br')}>${t.status === 'Confirmed' ? '✓ ' : ''}${t.community}${t.time ? ' · ' + fmtWhen(t.time) : ''}${t.status && t.status !== 'Confirmed' ? ' · ' + t.status.toLowerCase() : ''}</span>`)}</div>` : null}
       <div class="btns" style="margin-top:10px">
         <button class=${'b' + (panel === 'text' ? ' on' : ' p')} disabled=${!phone} onClick=${() => toggle('text', l.textMessage || `Hey ${first(l.name)}, it's Andres.`)}>Text</button>
         ${phone && html`<a class="b" href=${'tel:+1' + phone}>Call</a>`}
