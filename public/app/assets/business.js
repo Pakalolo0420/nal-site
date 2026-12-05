@@ -17,7 +17,7 @@ function ReviewCard(props) {
     <div class="meta" style="margin-top:4px">${[r.beds === 'Studio' ? 'Studio' : r.beds ? r.beds + ' bed' : '', r.baths ? r.baths + ' bath' : '', r.sqft ? Math.round(r.sqft).toLocaleString() + ' sq ft' : '', r.pricedOn && 'priced ' + r.pricedOn].filter(Boolean).join(' · ')}</div>
     <label class="meta" style="display:block;margin-top:8px">Special${inp('special', 'None')}</label>
     <div class="strip">${media.map((a) => html`<button class=${'ph' + (skip.includes(a.key) ? ' off' : '')} onClick=${() => setSkip(skip.includes(a.key) ? skip.filter((x) => x !== a.key) : skip.concat(a.key))}><img src=${a.thumb} alt="" loading="lazy" />${a.video ? html`<i>video</i>` : null}${skip.includes(a.key) ? html`<em>not used</em>` : null}</button>`)}</div>
-    <p class="meta">${Math.min(kept, 20)} photo${kept === 1 ? '' : 's'} will be copied on Accept${skip.length ? ` (${skip.length} left out)` : ''}. Tap a photo to leave it out.${r.plan.layoutStatus === 'Drafted' ? ' A floor plan drawing is waiting for your OK in Airtable.' : ''}</p>
+    <p class="meta">${Math.min(kept, 20)} photo${kept === 1 ? '' : 's'} will be copied on Accept${skip.length ? ` (${skip.length} left out)` : ''}. Tap a photo to leave it out.${r.plan.layoutStatus === 'Drafted' ? ' A floor plan drawing is waiting for your OK in Drawings.' : ''}</p>
     <button class="lnk" onClick=${() => setDesc(!desc)}>${desc ? '▾' : '▸'} Description as it will post</button>
     ${desc && html`<div class="reply" style="font-size:12px;max-height:320px;overflow:auto">${r.description || 'No description yet.'}</div>`}
     <div class="btns" style="margin-top:8px"><button class="b p" disabled=${props.busy} onClick=${() => props.run(() => api(`posts/${r.id}/act`, { action: 'accept', skip }))}>Accept</button><button class=${'b' + (deny ? ' on' : '')} onClick=${() => setDeny(!deny)}>Deny</button></div>
@@ -46,16 +46,105 @@ function QueueCard(props) {
       ${r.stage === 'renew' && !cl && html`<button class="b p" disabled=${props.busy} onClick=${() => act({ action: 'live', still: true })}>Still live</button>`}
       <button class=${'b' + (tag ? ' on' : '')} onClick=${() => setTag(!tag)}>+ Lead</button>
       <button class="b" disabled=${props.busy} onClick=${() => act({ action: 'clone' })}>Clone</button>
-      ${ask ? html`<button class="b x" disabled=${props.busy} onClick=${() => { setAsk(false); act({ action: 'retire' }); }}>Confirm retire</button><button class="b" onClick=${() => setAsk(false)}>Keep</button>` : html`<button class="b" onClick=${() => setAsk(true)}>Retire</button>`}
+      ${r.stage === 'retired' ? null : ask ? html`<button class="b x" disabled=${props.busy} onClick=${() => { setAsk(false); act({ action: 'retire' }); }}>Confirm retire</button><button class="b" onClick=${() => setAsk(false)}>Keep</button>` : html`<button class="b" onClick=${() => setAsk(true)}>Retire</button>`}
     </div>
     ${tag && html`<div style="margin-top:8px"><input type="text" placeholder="Search any lead by name" value=${q} onInput=${(e) => setQ(e.target.value)} />
       <p class="meta">${q ? 'Matches' : 'Recent Marketplace and Craigslist leads not tagged yet'}</p>
       <div class="btns">${leads.map((l) => html`<button class="b" disabled=${props.busy} onClick=${() => { setTag(false); act({ action: 'tagLead', leadId: l.id }); }}>${l.name}</button>`)}${!leads.length ? html`<span class="meta">No leads to show.</span>` : null}</div></div>`}
   </div>`;
 }
+// ---------- Post Queue: floor plan drawings, new post, winners ----------
+const LS_CHIP = { Drafted: 'Drafted', 'Fix requested': 'Fix requested · fixing…', Approved: 'Approved', 'Needs drawing': 'Needs drawing · drawing tonight', "Can't draw": "Can't draw" };
+function DrawingCard(props) {
+  const p = props.p; const [mode, setMode] = useState(''); const [text, setText] = useState('');
+  const act = (body) => props.run(() => api(`plans/${p.id}/act`, body));
+  const failed = /\[Fast fix failed/.test(p.fix);
+  const thumb = (a, label) => html`<div style="min-width:0"><div class="meta" style="margin-bottom:4px">${label}</div>${a ? html`<a href=${a.full} target="_blank" rel="noreferrer"><img src=${a.thumb} alt=${label} style="width:100%;height:130px;object-fit:contain;background:#fff;border-radius:8px" /></a>` : html`<div class="meta" style="height:130px;display:flex;align-items:center;justify-content:center;border:1px dashed var(--faint);border-radius:8px">None</div>`}</div>`;
+  const live = p.status !== "Can't draw" && p.status !== 'Needs drawing';
+  return html`<div class="card" style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;min-width:0">${p.community} · ${p.name}</b><span class=${'pill' + (p.status === "Can't draw" ? '' : ' br')} style="margin:0;white-space:nowrap">${LS_CHIP[p.status] || p.status}</span></div>
+    <div class="meta">${[p.beds, p.baths ? p.baths + ' bath' : '', p.sqft ? Math.round(p.sqft).toLocaleString() + ' sq ft' : ''].filter(Boolean).join(' · ')}</div>
+    ${p.status === "Can't draw" && p.fix ? html`<div class="meta" style="color:#F0B4B4;margin-top:4px">${p.fix}</div>` : null}
+    ${p.status === 'Fix requested' && p.fix ? html`<div class="meta" style="margin-top:4px">Fix: ${p.fix.replace(/\s*\[Fast fix failed[^\]]*\]\s*/, ' ').trim()}${failed ? html`<br /><span style="color:#F0C98A">Fast fix failed · redrawn tonight</span>` : null}</div>` : null}
+    <div class="two" style="margin-top:8px">${thumb(p.comm, "Community's image")}${thumb(p.draw, p.status === 'Approved' ? 'NAL drawing (approved)' : 'NAL drawing')}</div>
+    <div class="btns" style="margin-top:8px">
+      ${p.status === 'Drafted' && p.draw ? html`<button class="b p" disabled=${props.busy} onClick=${() => act({ action: 'approve' })}>Approve drawing</button>` : null}
+      ${live ? html`<button class=${'b' + (mode === 'fix' ? ' on' : '')} onClick=${() => { setMode(mode === 'fix' ? '' : 'fix'); setText(''); }}>Fix…</button><button class=${'b' + (mode === 'deny' ? ' on' : '')} onClick=${() => { setMode(mode === 'deny' ? '' : 'deny'); setText(''); }}>Deny</button>` : null}
+      ${p.status === 'Fix requested' ? html`<button class="b" onClick=${props.reload}>Refresh</button>` : null}
+      ${p.status === "Can't draw" ? html`<button class="b" disabled=${props.busy} onClick=${() => act({ action: 'redraw' })}>Redraw</button>` : null}
+    </div>
+    ${mode === 'fix' && html`<div style="margin-top:8px"><input type="text" placeholder="What's wrong? e.g. that's the mech closet" value=${text} onInput=${(e) => setText(e.target.value)} /><div class="btns" style="margin-top:8px"><button class="b p" disabled=${props.busy || !text.trim()} onClick=${() => { setMode(''); act({ action: 'fix', text }); }}>Send fix</button></div></div>`}
+    ${mode === 'deny' && html`<div style="margin-top:8px"><p class="meta">Don't use a floor plan drawing for this plan?</p><input type="text" placeholder="Reason (optional)" value=${text} onInput=${(e) => setText(e.target.value)} /><div class="btns" style="margin-top:8px"><button class="b x" disabled=${props.busy} onClick=${() => { setMode(''); act({ action: 'deny', why: text }); }}>Yes, no drawing</button><button class="b" onClick=${() => setMode('')}>Keep it</button></div></div>`}
+  </div>`;
+}
+// Title rules (same as the server and the Airtable page) so the preview matches what gets saved.
+const NUMW = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', twelve: '12' };
+function specialShort(s0) {
+  const t = String(s0 || '').trim(); if (!t) return '';
+  let m = t.match(/\$\s?([\d,]+)\s*off/i); if (m) return `$${m[1]} Off`;
+  m = t.match(/(up to\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(weeks?|months?)\s+(free|off)/i);
+  if (m) { const n = NUMW[m[2].toLowerCase()] || m[2]; const u = m[3].toLowerCase().startsWith('week') ? (n === '1' ? 'Week' : 'Weeks') : n === '1' ? 'Month' : 'Months'; return `${n} ${u} Free`; }
+  m = t.match(/(\d+)\s*%\s*off/i); if (m) return `${m[1]}% Off`;
+  return '';
+}
+const fmtN = (n) => { const x = Math.round(Number(n)); return Number.isFinite(x) && x > 0 ? x.toLocaleString('en-US') : ''; };
+const nbS = (nb) => { const p = String(nb || '').split(',')[0].split('/'); return p[p.length - 1].trim(); };
+const inN = (nb) => (!nb ? '' : nb === 'Downtown' ? 'Downtown' : 'in ' + nb);
+const fbmT = (t) => [[t.beds === 'Studio' ? 'Studio' : t.beds ? t.beds + 'BR' : '', inN(nbS(t.nb))].filter(Boolean).join(' '), specialShort(t.special), fmtN(t.rent) ? `$${fmtN(t.rent)}/mo` : ''].filter(Boolean).join(' • ');
+const clT = (t) => { const bw = t.beds === 'Studio' ? 'Studio' : t.beds ? t.beds + ' Bed' : ''; return [[bw, Number(t.baths) ? `${Number(t.baths)} Bath` : '', inN(nbS(t.nb))].filter(Boolean).join(' '), specialShort(t.special), fmtN(t.rent) ? `$${fmtN(t.rent)}` : ''].filter(Boolean).join(', '); };
+const NP = { laundry: ['In-unit', 'In-building', 'Available', 'None'], parking: ['Garage', 'Covered', 'Off-street', 'Street', 'Available', 'None'], ac: ['Central AC', 'AC available', 'None'], heat: ['Central', 'Electric', 'Gas', 'Available', 'None'], beds: ['Studio', '1', '2', '3', '4'] };
+const BATHS = { Studio: 1, 1: 1, 2: 2, 3: 2, 4: 3 };
+function NewPost(props) {
+  const [q, setQ] = useState(''); const [hits, setHits] = useState([]); const [p, setP] = useState(null); const [loading, setLoading] = useState(false);
+  const [v, setV] = useState({}); const set = (k, x) => setV((c) => ({ ...c, [k]: x }));
+  useEffect(() => { if (p) return; const t = q.trim(); if (t.length < 2) { setHits([]); return; } const h = setTimeout(() => api('posts/new/props?q=' + encodeURIComponent(t)).then((x) => setHits(x.props)).catch(() => {}), 250); return () => clearTimeout(h); }, [q, p]);
+  const pick = async (h) => {
+    setLoading(true);
+    try { const x = await api('posts/new/prop/' + h.id); setP(x); setQ(''); setV({ plan: '', beds: '', unit: '', rent: x.rent, special: '', ...x.defaults, pets: x.pets, saveDefaults: !x.hasDefaults, toFbm: true, toCl: true }); } catch (e) { props.err(e.message); }
+    setLoading(false);
+  };
+  if (!p) return html`<div class="card">
+    <label class="meta">Community<input type="text" placeholder="Start typing a community name" value=${q} onInput=${(e) => setQ(e.target.value)} /></label>
+    ${loading ? html`<p class="meta">Loading…</p>` : null}
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">${hits.map((h) => html`<button class="b" style="text-align:left;justify-content:flex-start" onClick=${() => pick(h)}><span><b>${h.name}</b> <span class="meta">· ${h.hood || 'no area'} · ${h.contract} · ${h.plans} plans</span></span></button>`)}</div>
+    ${q.trim().length >= 2 && !hits.length ? html`<p class="meta">No matches yet.</p>` : null}
+  </div>`;
+  const plan = p.plans.find((x) => x.id === v.plan);
+  const special = v.special || p.liveSpecial;
+  const bits = { beds: v.beds, baths: plan && plan.baths ? plan.baths : BATHS[v.beds], nb: p.hood, special, rent: v.rent, sqft: plan ? plan.sqft : null };
+  const pickPlan = (x) => { if (v.plan === x.id) return set('plan', ''); setV((c) => ({ ...c, plan: x.id, beds: x.beds || c.beds, rent: x.rent || c.rent })); };
+  const folder = (plan && plan.folder) || p.folder;
+  const ok = v.beds && (v.toFbm || v.toCl);
+  return html`<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:8px"><div><b>${p.name}</b><div class="meta">${p.hood} · ${p.contract}</div></div><button class="b" onClick=${() => setP(null)}>Change</button></div>
+    <h3 class="meta" style="margin:12px 0 4px">Floor plan</h3>
+    ${p.plans.length ? html`<div style="display:flex;flex-direction:column;gap:6px">${p.plans.map((x) => html`<button class=${'b' + (v.plan === x.id ? ' on' : '')} style="text-align:left;justify-content:flex-start" onClick=${() => pickPlan(x)}><span><b>${x.name}</b> <span class="meta">· ${x.bedsLabel} · ${x.sqft ? Math.round(x.sqft) + ' sf' : '—'} · ${x.rent ? '$' + Number(x.rent).toLocaleString() : 'no rent'} · ${x.photos} photo${x.photos === 1 ? '' : 's'}</span></span></button>`)}</div>`
+      : html`<p class="meta">No floor plans saved for this community. Pick beds below.</p>`}
+    <h3 class="meta" style="margin:12px 0 4px">Beds</h3><${Chips} options=${NP.beds} value=${v.beds} onChange=${(x) => set('beds', x)} />
+    <div class="two" style="margin-top:8px"><label class="meta">Rent<input type="text" inputmode="numeric" placeholder="1650" value=${v.rent} onInput=${(e) => set('rent', e.target.value.replace(/[^0-9]/g, ''))} /></label><label class="meta">Unit # (optional)<input type="text" value=${v.unit} onInput=${(e) => set('unit', e.target.value)} /></label></div>
+    <label class="meta" style="display:block;margin-top:8px">Special${p.liveSpecial && !v.special ? ' (from the community)' : ''}<input type="text" placeholder="None" value=${special} onInput=${(e) => set('special', e.target.value)} /></label>
+    <p class="meta" style="margin-top:8px">Photos: <b>${plan ? plan.photos : 0}</b> from the floor plan${folder ? html` · <a class="lnk" href=${folder} target="_blank" rel="noreferrer">open folder</a>` : ' · no Drive folder'}</p>
+    ${['laundry', 'parking', 'ac', 'heat'].map((k) => html`<h3 class="meta" style="margin:10px 0 4px">${{ laundry: 'Laundry', parking: 'Parking', ac: 'Air conditioning', heat: 'Heating' }[k]}</h3><${Chips} options=${NP[k]} value=${v[k]} onChange=${(x) => set(k, v[k] === x ? '' : x)} />`)}
+    <label class="meta" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" checked=${v.pets} onChange=${(e) => set('pets', e.target.checked)} /> Cats and dogs OK</label>
+    <label class="meta" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" checked=${v.saveDefaults} onChange=${(e) => set('saveDefaults', e.target.checked)} /> Save blank details as this community's defaults</label>
+    <h3 class="meta" style="margin:12px 0 4px">Post to</h3>
+    <div class="btns"><button class=${'b' + (v.toFbm ? ' on' : '')} onClick=${() => set('toFbm', !v.toFbm)}>${v.toFbm ? '✓ ' : ''}Marketplace</button><button class=${'b' + (v.toCl ? ' on' : '')} onClick=${() => set('toCl', !v.toCl)}>${v.toCl ? '✓ ' : ''}Craigslist</button></div>
+    ${v.beds ? html`<div style="margin-top:10px;font-size:13px">${v.toFbm ? html`<div><span class="meta">Marketplace title: </span><b>${fbmT(bits)}</b></div>` : null}${v.toCl ? html`<div><span class="meta">Craigslist title: </span><b>${clT(bits)}</b></div>` : null}</div>` : null}
+    <div class="btns" style="margin-top:10px"><button class="b p" disabled=${props.busy || !ok} onClick=${() => props.run(async () => { const r = await api('posts/new', { prop: p.id, ...v, special }); setP(null); props.done(); return r; })}>Add to Ready</button>${!v.beds ? html`<span class="meta">Pick a floor plan or beds first.</span>` : null}</div>
+  </div>`;
+}
+function Winners(props) {
+  const [w, setW] = useState(null); const [err, setErr] = useState('');
+  useEffect(() => { api('posts/winners').then((x) => setW(x.posts)).catch((e) => setErr(e.message)); }, [props.nonce]);
+  if (err) return html`<div class="err">${err}</div>`;
+  if (!w) return html`<div class="empty">Loading winners…</div>`;
+  return html`<div><p class="meta" style="margin:0 2px 8px">Posts with the most tagged leads. Clone a winner to put it back in Ready.</p>
+    ${w.length ? w.map((r) => html`<${QueueCard} key=${r.id} r=${r} busy=${props.busy} run=${props.run} toast=${props.toast} err=${props.err} />`) : html`<div class="empty">No leads tagged to posts yet. Use “+ Lead” on a live post when a Marketplace or Craigslist lead comes in.</div>`}</div>`;
+}
 function PostQueue(props) {
   const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [tab, setTab] = useState(''); const [bulk, setBulk] = useState(''); const [breason, setBreason] = useState('');
-  const load = () => api('posts').then((x) => { setD(x); setErr(''); }).catch((e) => setErr(e.message));
+  const [dr, setDr] = useState(null); const [nonce, setNonce] = useState(0);
+  const load = () => Promise.all([api('posts').then((x) => { setD(x); setErr(''); }), api('posts/drawings').then((x) => setDr(x.plans)).catch(() => setDr([]))]).catch((e) => setErr(e.message)).then(() => setNonce((n) => n + 1));
   useEffect(load, []);
   const run = async (fn) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); await load(); } catch (e) { setErr(e.message); } setBusy(false); };
   if (!d) return html`<main>${err ? html`<div class="err">${err}</div>` : html`<div class="empty">Loading posts…</div>`}</main>`;
@@ -66,7 +155,7 @@ function PostQueue(props) {
   return html`<main>
     ${err && html`<div class="err">${err}</div>`}
     <div class="ring" style="margin:4px 0 10px"><div class="t" style="text-align:center">Live now: <b>${live.fbm}</b> Marketplace <small>(goal 8–10)</small></div><div class="t" style="text-align:center"><b>${live.cl}</b> Craigslist <small>(goal 3–4)</small></div></div>
-    <div class="seg"><button class=${t === 'review' ? 'on' : ''} onClick=${() => setTab('review')}>Review ${review.length}</button><button class=${t === 'queue' ? 'on' : ''} onClick=${() => setTab('queue')}>Queue ${g('renew').length + g('ready').length + g('drafted').length}</button></div>
+    <div class="seg" style="flex-wrap:wrap">${[['review', 'Review', review.length], ['drawings', 'Drawings', dr ? dr.filter((p) => p.status !== 'Fix requested').length : ''], ['queue', 'Queue', g('renew').length + g('ready').length + g('drafted').length], ['create', 'New post', ''], ['winners', 'Winners', '']].map(([k, l, n]) => html`<button style="flex:1 1 30%;font-size:13px" class=${t === k ? 'on' : ''} onClick=${() => setTab(k)}>${l}${n !== '' ? ' ' + n : ''}</button>`)}</div>
     ${t === 'review' && html`<div>
       ${review.length > 1 && html`<div class="btns" style="margin-bottom:10px">${bulk === '' ? html`<button class="b" onClick=${() => setBulk('accept')}>Accept all</button><button class="b" onClick=${() => setBulk('deny')}>Deny all</button>`
         : html`<div style="width:100%"><p class="meta">${bulk === 'accept' ? `Accept all ${review.length}? Each gets its floor plan photos and moves to Ready.` : `Deny all ${review.length}? Each is retired.`}</p>
@@ -76,7 +165,10 @@ function PostQueue(props) {
       ${d.hiddenNoMedia ? html`<p class="meta">${d.hiddenNoMedia} suggestion${d.hiddenNoMedia === 1 ? '' : 's'} hidden: no floor plan photos yet.</p>` : null}
     </div>`}
     ${t === 'queue' && html`<div>${grp('Needs renewal', g('renew'), 'Craigslist every 7 days')}${grp('Ready', g('ready'), 'Not drafted yet')}${grp('Drafted', g('drafted'), 'Drafted on Minilolo; publish, then Mark live')}${grp('Live', g('live').sort((a, b) => b.leads - a.leads), 'Most leads first')}</div>`}
-    <a class="next" href=${d.airtable} target="_blank" rel="noreferrer"><span>Floor plan drawings, new post, winners (Airtable)</span><span>›</span></a>
+    ${t === 'drawings' && html`<div><p class="meta" style="margin:0 2px 8px">NAL floor plan drawings waiting on you. Approve once per plan; approved drawings go in as the last photo of every new post for that plan.</p>
+      ${!dr ? html`<div class="empty">Loading drawings…</div>` : dr.length ? dr.map((p) => html`<${DrawingCard} key=${p.id} p=${p} busy=${busy} run=${run} reload=${load} />`) : html`<div class="empty">No drawings waiting.</div>`}</div>`}
+    ${t === 'create' && html`<${NewPost} busy=${busy} run=${run} err=${setErr} done=${() => setTab('queue')} />`}
+    ${t === 'winners' && html`<${Winners} nonce=${nonce} busy=${busy} run=${run} toast=${props.toast} err=${setErr} />`}
   </main>`;
 }
 
