@@ -89,8 +89,9 @@ function LeadExtras(props) {
   const load = () => api('leads/extras').then(setD).catch(() => {});
   useEffect(load, []);
   const run = async (fn) => { setBusy(true); try { const r = await fn(); props.toast(r.said || 'Saved'); await load(); props.reload && props.reload(); } catch (e) { props.toast(e.message); } setBusy(false); };
-  if (!d || (!d.untagged.length && !d.blocked.length)) return null;
+  if (!d) return null;
   return html`<div>
+    ${!d.untagged.length && html`<section class="sec" style="margin-top:0"><h3 style="margin-bottom:0">Tag Marketplace leads (0) · the live check tags by code</h3></section>`}
     ${d.untagged.length > 0 && html`<section class="sec" style="margin-top:0"><h3>Tag Marketplace leads (${d.untagged.length})</h3>
       ${d.untagged.map((l) => html`<div class="card" style="margin-bottom:6px;padding:10px 14px"><button class="lnk" style="color:var(--cream);text-decoration:none;font-size:14px;width:100%;text-align:left" onClick=${() => setPick(pick === l.id ? '' : l.id)}><b>${l.name}</b> <span class="meta"> · ${shortDay(l.created)} · pick the post they came from ${pick === l.id ? '▾' : '▸'}</span></button>
         ${pick === l.id && html`<div class="btns" style="margin-top:6px">${!d.posts.length ? html`<span class="meta">No live or drafted Marketplace posts.</span>` : d.posts.map((p) => html`<button class="b" style="text-align:left;min-height:40px;font-size:13px" disabled=${busy} onClick=${() => { setPick(''); run(() => api(`leads/${l.id}/act`, { action: 'fromPost', postId: p.id })); }}>${p.title}</button>`)}</div>`}</div>`)}</section>`}
