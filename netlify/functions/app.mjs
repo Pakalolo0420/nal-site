@@ -1435,12 +1435,109 @@ async function lastAlert() {
   try { return json(newest ? JSON.parse(newest.fields[DEV.alert]) : { title: 'NashApts', body: 'Something needs you', url: '/app/' }); } catch { return json({ title: 'NashApts', body: 'Something needs you', url: '/app/' }); }
 }
 
+// ---------- Marketplace replies (Dec 5): Pakalolo queues the drafted reply, Andres taps Send here, Pakabot sends it ----------
+// /fbq/in and /fbq/result are called by the phones (header X-NAL-Key = App Settings fbq_key), not by the signed-in app.
+const FR = { table: 'tblUDA5CNclxXOTJX', name: 'fldzrb5YaBmgH8Mfq', lead: 'fldUHlr6KP730jqwd', thread: 'fldjx7Fbheo0xCuCv', title: 'fldgykddyKizqrcER', listing: 'flddGhtNhPhxM4ur7', msg: 'fldzPj5Ru8Xs1qyZp', draft: 'fldzMMsVJrwD6sMlK', final: 'fldyT6TNcb6qkl9ZB', key: 'fldVklUaFCTcbrQ09', status: 'fldM0aZX10NVdcpfw', queued: 'fldPKa5bDcXffs6C3', approved: 'fld7vWIeH5u7BzRkM', done: 'fldVvauHOi3WYnGsT', job: 'fldjqmZISpi8x9Ljm', result: 'fldbwDANuQ6x0Znut', alerted: 'fld6QXttddii5YJrU' };
+const LEAD_THREAD = 'fldqNJhtvtIrsBjwt';
+const THREAD_RE = /^\d{5,25}$/;
+const clip = (v, n) => String(v ?? '').slice(0, n);
+async function phoneKeyOk(req) {
+  const got = Buffer.from(String(req.headers.get('x-nal-key') || ''));
+  const want = Buffer.from(String(await setting('fbq_key')));
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+async function leadByThread(t) {
+  if (!THREAD_RE.test(t)) return '';
+  const q = new URLSearchParams({ pageSize: '1', filterByFormula: `{FB Thread ID}='${t}'` });
+  q.append('fields[]', L.name);
+  return (await at(`${T.leads}?${q}`)).records[0]?.id || '';
+}
+async function fbqIn(req) {
+  if (!(await phoneKeyOk(req))) return json({ error: 'forbidden' }, 403);
+  const b = await req.json().catch(() => ({}));
+  const thread = String(b.thread || ''); const reply = clip(b.reply, 2000).trim(); const sender = clip(b.sender, 80).trim();
+  if (!THREAD_RE.test(thread) || !reply || !sender) return json({ error: 'thread, sender and reply are required' }, 400);
+  const listing = clip(b.listing, 120).trim(); const fname = sender.split(' ')[0];
+  const fields = {
+    [FR.name]: sender + (listing ? ' · ' + listing : ''), [FR.thread]: thread, [FR.title]: clip(b.chatTitle, 200).trim() || (listing ? `${fname} · ${listing}` : fname),
+    [FR.listing]: listing, [FR.msg]: clip(b.text, 2000), [FR.draft]: reply, [FR.final]: '', [FR.key]: clip(b.key, 40), [FR.status]: 'Pending',
+    [FR.queued]: new Date().toISOString(), [FR.alerted]: false, [FR.result]: '',
+  };
+  const lead = await leadByThread(thread).catch(() => ''); if (lead) fields[FR.lead] = [lead];
+  const open = await all(FR.table, [FR.status], `AND({Thread ID}='${thread}',OR({Status}='Pending',{Status}='Failed'))`);
+  if (open.length) { await at(`${FR.table}/${open[0].id}`, { method: 'PATCH', body: JSON.stringify({ fields, typecast: true }) }); return json({ ok: true, id: open[0].id, updated: true }); }
+  const r = await at(FR.table, { method: 'POST', body: JSON.stringify({ fields, typecast: true }) });
+  return json({ ok: true, id: r.id });
+}
+async function fbqResult(req) {
+  if (!(await phoneKeyOk(req))) return json({ error: 'forbidden' }, 403);
+  const b = await req.json().catch(() => ({}));
+  const id = String(b.rec || ''); if (!REC.test(id)) return json({ error: 'bad id' }, 400);
+  const st = String(b.status || '');
+  const status = st === 'done' ? 'Sent' : st === 'queued' ? 'Sending' : st === 'test' ? 'Pending' : 'Failed';
+  const f = { [FR.status]: status, [FR.result]: `${stamp()} · ${clip(b.message || st, 900)}` };
+  if (b.jobId) f[FR.job] = clip(b.jobId, 60);
+  if (status === 'Sent' || status === 'Failed') f[FR.done] = new Date().toISOString();
+  await at(`${FR.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: f, typecast: true }) });
+  if (status === 'Sent') {
+    const r = await at(`${FR.table}/${id}?returnFieldsByFieldId=true`);
+    const leadId = ids(r.fields[FR.lead])[0];
+    const said = clip(r.fields[FR.final] || r.fields[FR.draft], 160);
+    if (leadId) await leadLog(leadId, `Marketplace reply sent (app → Pakabot): ${said}`, { [L.lastTouch]: new Date().toISOString() }).catch(() => {});
+  }
+  return json({ ok: true, status });
+}
+const STALE_MS = 15 * 60000;
+async function fbReplies() {
+  const rows = await all(FR.table, [FR.name, FR.lead, FR.thread, FR.listing, FR.msg, FR.draft, FR.final, FR.status, FR.queued, FR.approved, FR.result, FR.key],
+    "OR({Status}='Pending',{Status}='Sending',AND({Status}='Failed',IS_AFTER({Queued At},DATEADD(NOW(),-3,'days'))))");
+  for (const r of rows.filter((x) => !ids(x.fields[FR.lead]).length).slice(0, 5)) {
+    const lid = await leadByThread(String(r.fields[FR.thread] || '')).catch(() => '');
+    if (lid) { r.fields[FR.lead] = [lid]; await at(`${FR.table}/${r.id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [FR.lead]: [lid] } }) }).catch(() => {}); }
+  }
+  const out = rows.sort((a, b) => String(a.fields[FR.queued] || '').localeCompare(String(b.fields[FR.queued] || ''))).map((r) => {
+    const f = r.fields; const st = sel(f[FR.status]);
+    const stale = st === 'Sending' && Date.now() - Date.parse(f[FR.approved] || 0) > STALE_MS;
+    return { id: r.id, name: f[FR.name] || '', lead: ids(f[FR.lead])[0] || '', theirs: f[FR.msg] || '', text: f[FR.final] || f[FR.draft] || '', gif: /^GIF:/i.test(f[FR.draft] || ''),
+      status: stale ? 'Stuck' : st, queued: when(f[FR.queued]), result: String(f[FR.result] || '').split('\n')[0] };
+  });
+  return json({ replies: out });
+}
+async function fbReplyAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const r = await at(`${FR.table}/${id}?returnFieldsByFieldId=true`); const f = r.fields; const st = sel(f[FR.status]);
+  const stale = st === 'Sending' && Date.now() - Date.parse(f[FR.approved] || 0) > STALE_MS;
+  const open = ['Pending', 'Failed'].includes(st) || stale;
+  if (b.action === 'skip') {
+    if (!open) return json({ error: `Already ${st.toLowerCase()}` }, 409);
+    await at(`${FR.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [FR.status]: 'Skipped', [FR.done]: new Date().toISOString() }, typecast: true }) });
+    return json({ ok: true, said: 'Skipped' });
+  }
+  if (b.action !== 'send') return json({ error: 'unknown action' }, 400);
+  if (!open) return json({ error: `Already ${st.toLowerCase()}` }, 409);
+  const text = clip(b.text, 2000).trim() || String(f[FR.final] || f[FR.draft] || '').trim();
+  if (!text) return json({ error: 'The reply is empty' }, 400);
+  const payload = { rec: id, name: String(f[FR.title] || ''), text, listing: String(f[FR.listing] || ''), thread: String(f[FR.thread] || ''), key: String(f[FR.key] || '') };
+  if (!payload.name) return json({ error: 'No chat title on this reply' }, 400);
+  await at(`${FR.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [FR.status]: 'Sending', [FR.final]: text, [FR.approved]: new Date().toISOString(), [FR.result]: `${stamp()} · Sent to Pakalolo` }, typecast: true }) });
+  const q = new URLSearchParams({ key: await setting('autoremote_key'), message: 'nalfbreply=:=' + Buffer.from(JSON.stringify(payload)).toString('base64'), sender: 'nal-app', ttl: '600' });
+  let ok = false; let detail = '';
+  try { const resp = await fetch('https://autoremotejoaomgcd.appspot.com/sendmessage?' + q); detail = clip(await resp.text(), 120); ok = resp.ok && /^\s*OK/i.test(detail); } catch (e) { detail = String(e.message || e); }
+  if (!ok) {
+    await at(`${FR.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [FR.status]: 'Failed', [FR.result]: `${stamp()} · Couldn't reach Pakalolo (AutoRemote: ${detail})` }, typecast: true }) });
+    return json({ error: 'Couldn’t reach your phone. Try again.' }, 502);
+  }
+  return json({ ok: true, said: 'Sending… Pakabot posts it in about a minute' });
+}
+
 export default async (req) => {
   const path = new URL(req.url).pathname.replace(/^\/api\/app\/?/, '');
   try {
     if (path === 'login' && req.method === 'POST') return await login(req);
     if (path === 'logout') return new Response('{"ok":true}', { headers: { 'content-type': 'application/json', 'set-cookie': cookie('', 0) } });
     if (path === 'config') return json({ clientId: GOOGLE_CLIENT_ID.startsWith('__') ? '' : GOOGLE_CLIENT_ID, vapid: publicKey() });
+    if (path === 'fbq/in' && req.method === 'POST') return await fbqIn(req);
+    if (path === 'fbq/result' && req.method === 'POST') return await fbqResult(req);
     const email = who(req);
     if (!email) return json({ error: 'signed out' }, 401);
     if (path === 'me') return json({ email });
@@ -1468,6 +1565,8 @@ export default async (req) => {
     if (path === 'posts/new' && req.method === 'POST') return await newPostCreate(req);
     { const m = path.match(/^plans\/(rec[A-Za-z0-9]{14})\/act$/); if (m && req.method === 'POST') return await planAct(req, m[1]); }
     if (path === 'todos') return await todos();
+    if (path === 'fbreplies') return await fbReplies();
+    { const m = path.match(/^fbreplies\/(rec[A-Za-z0-9]{14})\/act$/); if (m && req.method === 'POST') return await fbReplyAct(req, m[1]); }
     if (path === 'leads/extras') return await leadExtras();
     if (path === 'call/leads') return await callLeads(new URL(req.url).searchParams.get('q'));
     const ca = path.match(/^call\/(rec[A-Za-z0-9]{14})(\/act)?$/);
