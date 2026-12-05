@@ -34,7 +34,7 @@ function Searching(props) {
     </div>`;
     return html`<div class="card" style="margin-bottom:10px" key=${l.id}>
       <${Link} class="nm" href=${'/app/leads/' + l.id}>${l.name} ›</${Link}>
-      ${l.summary && html`<${Notes} text=${l.summary} short=${true} />`}
+      ${l.summary && html`<${Notes} text=${l.summary} short=${true} />`}${l.shortlist ? html`<a class="pill br" style="text-decoration:none" href=${l.shortlist} target="_blank" rel="noreferrer">📋 Shortlist page ↗</a>` : null}
       <div style="margin-top:8px">${l.ready ? html`<span class="pill g">List ready · ${on.length} on it</span>` : html`<span class="pill">${l.spark || 'No SparkAPT search yet'}</span>`}${l.tours.length ? html`<span class="pill br">${l.tours.length} tour${l.tours.length === 1 ? '' : 's'} started</span>` : null}${l.followUp ? html`<span class="pill">Follow up ${String(l.followUp).slice(5, 10).replace('-', '/')}</span>` : null}</div>
       <div class="btns" style="margin-top:8px">
         ${l.ready && html`<button class=${'b' + (is('list') ? ' on' : ' p')} onClick=${() => toggle(l.id, 'list')}>Review list</button>`}
