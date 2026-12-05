@@ -19,10 +19,13 @@ const L = {
   sparkStatus: 'fldjHeLPeF3yr5xDT', daysInStage: 'fldTnqN9XTNu5vnOD', log: 'fldBR7XEnlJwRKED2', lastReply: 'fld66KLH4ypgbANnx',
   lastReplyAt: 'fldHUld77bTYtQAWY', reason: 'fldkEi08GZ4Hx8Uqt', searchSummary: 'fldySKvLGRd5JQXRZ', textMessage: 'fldzcYnweT9V7YIdn',
   searchReview: 'fld6ydEpUrn113Nad', source: 'fldP39bWeIU44nLpE', created: 'fldvIJQneIopCybh4', fromPost: 'fldzqCj2mVST66NPN',
-  fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS', applyingUnit: 'flda2rToWgDFKwGvt', appLink: 'fldKFCUShzZJWWxcL',
+  fitIssue: 'fldtFRcHBORgU1gSU', tours: 'fld8uWRgDTI5tLQff', sendList: 'fldfNd3jjno7F02oS', applyingUnit: 'flda2rToWgDFKwGvt', appLink: 'fldKFCUShzZJWWxcL', leasedUnit: 'fldLNC9rM1OG1SPTY',
 };
 const TO = { name: 'fldVeQVvrSnykcFkd', lead: 'fldfDfGFk8c2KuEPN', community: 'fld2CAQt7g9XWrdpH', units: 'fld3qqlX67T2jka7b', time: 'fldqa2mfYZ2vrEn1d', status: 'fld2nmmkFKeylfwgq', reaction: 'fldtwF8j7bwgPWzUM', why: 'flduDIQBUDodfY4bA', email: 'fld3H8yby0igBoNM7', isToday: 'fld5nM274GJo2Z8k3', reqEmail: 'fld7ygGV9ewf7oonZ' };
 const XT = { title: 'fldhLc6XiNFewvO30', kind: 'fldGFhdJp0acj7i3D', message: 'fldfTL89xYGcYK5on', phone: 'fld2Nb585oUJ8i8tZ', status: 'fld9LGOIdTbDIXCpA', drafted: 'fldure2Tl6xaMJ5QL' };
+const CLI = { table: 'tblV7vsvI9px99po8', name: 'fldUIQNsdpg07HQX8', unit: 'fldg3vNvc4FVcHnav', rate: 'fldwUXwNpTlarhHhQ', term: 'fldgUU6VECR6DawA1', moveIn: 'fld8ShckmJ7FtOPFI', signed: 'fldkgB4ZsUvhnDY38', ambivo: 'fldffpeJZHVnyh76q', created: 'fldhWzU5ImsDs2NNC', nonPay: 'fldgbj5EBWh0Tgl0i', prop: 'fldzuG3kjazFFqApw', lUnit: 'flduY2Od1vLZpd8r4', lRent: 'fld53fIL3ChU9NLGK', lComm: 'fldcBNiziZZFd3bRH' };
+const CO = { table: 'tbl7otAeGnN4AN0LY', entry: 'fldXkfhmZaYXhakOn', type: 'fldS1PV1PUOac7k2K', amount: 'fldzRkQmf6nMkU88E', clients: 'fldff1KgeEPppGZ5q', clientName: 'fldIJgozDhrQVvz4a', community: 'fldl2j7CUwqOtfGkf' };
+const PROPS = { table: 'tbl2bUzKCNZjJOssd', name: 'fldjc93udqKVZKHum' };
 const SET = { table: 'tblU3r8KZqHSGGAZe', key: 'fldF283ewnjwL1zsP', value: 'flddw7GLqdhxcjYJr' };
 // Search Matches. Commission is shown to Andres only (signed-in app); Netlify is inside the client-data boundary (Andres, Dec 4).
 const M = { lead: 'fld2PdN7hzYqUtkDr', community: 'fldafi1CFErrbbe8y', unit: 'fldhAvZ9NDPkFusDT', status: 'fldTvEsHsqGhStYMJ', draftTour: 'fld3yiWhKPho708ZY', tours: 'fldv3hUONoz4Iv68j', rent: 'fldWCP1DDmBke2pz4', include: 'fld9hagl3t98tKrqC', sqft: 'fldClWKVjHKDjhf0I', avail: 'fldjoNbDG5eRmHChy', plan: 'fldIz3X4P4ucspF45', notes: 'fldbXBE2X7XOXM3KK', area: 'fldXBi8clvFst7NlY', link: 'fldBpcbbT0I3HUQTE', commission: 'fldLiyjStD6HtsOag' };
@@ -218,6 +221,18 @@ async function act(req, id) {
     }
     case 'done':
       fields[L.doneToday] = true; text = 'Done for today';
+      break;
+    case 'leased': {
+      const u = ids(f0[L.applyingUnit]);
+      fields[L.stage] = 'Leased';
+      if (u.length) fields[L.leasedUnit] = u;
+      let nm = '';
+      if (u.length) { const m = await at(`${T.matches}/${u[0]}?returnFieldsByFieldId=true`).catch(() => null); if (m) nm = `${m.fields[M.community] || ''} #${m.fields[M.unit] || ''}`; }
+      text = `Stage → Leased${nm ? ' · ' + nm : ''}`;
+      break;
+    }
+    case 'notApproved':
+      fields[L.stage] = 'Searching'; text = 'Not approved · back to Searching';
       break;
     case 'applied': {
       const mid = String(b.matchId || '');
@@ -431,6 +446,67 @@ async function textAct(req, id) {
   return json({ ok: true, said: `Texted ${who}` });
 }
 
+// ---------- Leased (stage 4) ----------
+const byIds = (list) => `OR(${list.map((id) => `RECORD_ID()='${id}'`).join(',')})`;
+const txtv = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? x.name || '' : x)).filter(Boolean).join(', ') : String(v ?? ''));
+async function leasedPage() {
+  const [leads, clients, comms] = await Promise.all([
+    all(T.leads, [L.name, L.number, L.applyingUnit, L.appLink], "{Stage}='Applied'"),
+    all(CLI.table, [CLI.name, CLI.unit, CLI.rate, CLI.term, CLI.moveIn, CLI.signed, CLI.ambivo, CLI.created, CLI.nonPay, CLI.prop, CLI.lUnit, CLI.lRent, CLI.lComm], ''),
+    all(CO.table, [CO.entry, CO.type, CO.amount, CO.clients, CO.clientName, CO.community], "{Clients}=''"),
+  ]);
+  const unitIds = [...new Set(leads.flatMap((r) => ids(r.fields[L.applyingUnit])))].slice(0, 90);
+  const units = unitIds.length ? await all(T.matches, [M.community, M.unit], byIds(unitIds)) : [];
+  const uName = Object.fromEntries(units.map((m) => [m.id, `${m.fields[M.community] || ''} #${m.fields[M.unit] || ''}`]));
+  const cutoff = new Date(Date.now() - 120 * 86400000).toISOString();
+  const gaps = (f) => [!f[CLI.signed] && 'Lease Signed', !f[CLI.moveIn] && 'Move-In', !f[CLI.unit] && 'Unit #', !f[CLI.term] && 'Term', !f[CLI.rate] && 'Lease Rate'].filter(Boolean);
+  const fill = clients.filter((c) => String(c.fields[CLI.created] || '') >= cutoff && !Number(c.fields[CLI.nonPay]) && c.fields[CLI.nonPay] !== true && (gaps(c.fields).length || !c.fields[CLI.ambivo]))
+    .sort((a, b) => String(b.fields[CLI.created]).localeCompare(String(a.fields[CLI.created])));
+  const propIds = [...new Set(fill.flatMap((c) => ids(c.fields[CLI.prop])))].slice(0, 90);
+  const props = propIds.length ? await all(PROPS.table, [PROPS.name], byIds(propIds)) : [];
+  const pName = Object.fromEntries(props.map((p) => [p.id, p.fields[PROPS.name] || '']));
+  return json({
+    applied: leads.sort((a, b) => String(a.fields[L.name] || '').localeCompare(String(b.fields[L.name] || ''))).map((r) => ({ id: r.id, name: r.fields[L.name] || 'Unnamed', number: r.fields[L.number] || '', link: r.fields[L.appLink] || '', units: ids(r.fields[L.applyingUnit]).map((id) => ({ id, name: uName[id] || 'Unit' })) })),
+    fill: fill.map((c) => {
+      const f = c.fields;
+      return { id: c.id, name: f[CLI.name] || 'Client', community: ids(f[CLI.prop]).map((id) => pName[id]).filter(Boolean).join(', ') || txtv(f[CLI.lComm]), gaps: gaps(f), ambivo: !!f[CLI.ambivo],
+        signed: f[CLI.signed] || '', moveIn: f[CLI.moveIn] || '', unit: f[CLI.unit] || txtv(f[CLI.lUnit]).split(',')[0].trim(), unitSaved: f[CLI.unit] || '',
+        rate: f[CLI.rate] ?? (txtv(f[CLI.lRent]).split(',')[0].replace(/[^0-9.]/g, '') || ''), rateSaved: f[CLI.rate] ?? '', term: f[CLI.term] ?? '' };
+    }),
+    comms: comms.map((x) => ({ id: x.id, title: `${sel(x.fields[CO.type])} ${x.fields[CO.amount] != null ? '$' + Number(x.fields[CO.amount]).toLocaleString('en-US') : ''}`.trim() || String(x.fields[CO.entry] || ''), sub: [x.fields[CO.clientName] && `Email says: ${x.fields[CO.clientName]}`, x.fields[CO.community], x.fields[CO.entry]].filter(Boolean).join(' · ') })),
+    clients: clients.map((c) => ({ id: c.id, name: c.fields[CLI.name] || '' })).filter((c) => c.name).sort((a, b) => a.name.localeCompare(b.name)),
+  });
+}
+async function clientAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  const cur = await at(`${CLI.table}/${id}?returnFieldsByFieldId=true`);
+  const who = cur.fields[CLI.name] || 'Client';
+  const fields = {};
+  if (b.action === 'lease') {
+    const d = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
+    if (d(b.signed)) fields[CLI.signed] = b.signed;
+    if (d(b.moveIn)) fields[CLI.moveIn] = b.moveIn;
+    if (String(b.unit || '').trim()) fields[CLI.unit] = String(b.unit).trim().slice(0, 40);
+    if (Number(b.rate) > 0) fields[CLI.rate] = Number(b.rate);
+    if (Number(b.term) > 0 && Number(b.term) <= 36) fields[CLI.term] = Math.round(Number(b.term));
+    if (!Object.keys(fields).length) return json({ error: 'Nothing to save.' }, 400);
+    await at(`${CLI.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields }) });
+    return json({ ok: true, said: `${who}: lease details saved` });
+  }
+  if (b.action === 'ambivo') {
+    await at(`${CLI.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [CLI.ambivo]: true } }) });
+    return json({ ok: true, said: `${who}: entered in Ambivo` });
+  }
+  return json({ error: 'bad action' }, 400);
+}
+async function commAct(req, id) {
+  const b = await req.json().catch(() => ({}));
+  if (!REC.test(String(b.clientId || ''))) return json({ error: 'pick a client' }, 400);
+  const c = await at(`${CLI.table}/${b.clientId}?returnFieldsByFieldId=true`);
+  await at(`${CO.table}/${id}`, { method: 'PATCH', body: JSON.stringify({ fields: { [CO.clients]: [b.clientId] } }) });
+  return json({ ok: true, said: `Linked ${c.fields[CLI.name] || 'client'}` });
+}
+
 // ---------- push alerts ----------
 async function subscribe(req) {
   const b = await req.json().catch(() => ({}));
@@ -462,6 +538,11 @@ export default async (req) => {
     if (path === 'leads') return await leadsList();
     if (path === 'searching') return await searching();
     if (path === 'tours') return await toursPage();
+    if (path === 'leased') return await leasedPage();
+    const cm = path.match(/^clients\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (cm && req.method === 'POST') return await clientAct(req, cm[1]);
+    const om = path.match(/^commission\/(rec[A-Za-z0-9]{14})\/act$/);
+    if (om && req.method === 'POST') return await commAct(req, om[1]);
     const tm = path.match(/^tours\/(rec[A-Za-z0-9]{14})\/act$/);
     if (tm && req.method === 'POST') return await tourAct(req, tm[1]);
     const xm = path.match(/^texts\/(rec[A-Za-z0-9]{14})\/act$/);
