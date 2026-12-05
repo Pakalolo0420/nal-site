@@ -9,6 +9,7 @@ self.addEventListener('push', (e) => {
       .then((a) => self.registration.showNotification((a && a.title) || 'NashApts', {
         body: (a && a.body) || 'Something needs you',
         icon: '/app/assets/icon-192.png',
+        badge: '/app/assets/badge-96.png', // status-bar icon: white AT&T (Batman) Building silhouette
         tag: (a && a.tag) || 'nal',
         renotify: true,
         data: { url: (a && a.url) || '/app/' },
