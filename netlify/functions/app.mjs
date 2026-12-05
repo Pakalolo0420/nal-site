@@ -745,6 +745,26 @@ async function postQueue() {
   });
   return json({ posts: out.filter((p) => p.stage !== 'suggested' || (p.plan && p.plan.media.length)), hiddenNoMedia: out.filter((p) => p.stage === 'suggested' && !(p.plan && p.plan.media.length)).length, airtable: 'https://airtable.com/apptje1j6eTAYuPos/pag998hHpSM4yE4jw' });
 }
+// Post code search (WN146): one exact lookup, read-only. Letters never use O or I.
+const PCODE = /^[A-HJ-NP-Z]{2}\d{3}$/;
+const PCX = { code: 'fldSpXaqUMKz8BV7I', listing: 'fldKpt58WnsaTE420', leads: 'fldneK13FApoOOB6m' };
+async function postByCode(raw) {
+  const code = String(raw || '').trim().toUpperCase();
+  if (!PCODE.test(code)) return json({ error: 'bad code' }, 400);
+  const rows = await all(PO.table, [PCX.code, PO.title, PO.property, PO.status, PO.platform, PO.unit, PO.rent, PO.special, PO.beds, PO.datePosted, PCX.listing, PCX.leads, PO.neighborhood], `{Post Code}='${code}'`);
+  if (!rows.length) return json({ code, post: null });
+  const f = rows[0].fields; const pid = ids(f[PO.property])[0];
+  const prop = pid ? (await at(`${PROPS.table}/${pid}?returnFieldsByFieldId=true`).catch(() => ({ fields: {} }))).fields : {};
+  const lids = ids(f[PCX.leads]);
+  const leads = lids.length ? await all(T.leads, [L.name, L.stage, L.lastReply, L.lastReplyAt], byIds(lids.slice(0, 80))) : [];
+  return json({ code, post: {
+    id: rows[0].id, title: f[PO.title] || '', community: prop[PROPS.name] || '', communityId: pid || '', hood: txtv(f[PO.neighborhood]),
+    unit: f[PO.unit] || '', rent: f[PO.rent] ?? '', special: f[PO.special] || '', beds: sel(f[PO.beds]), status: sel(f[PO.status]), platform: sel(f[PO.platform]),
+    posted: f[PO.datePosted] ? String(f[PO.datePosted]).slice(0, 10) : '', listing: typeof f[PCX.listing] === 'string' ? f[PCX.listing] : '',
+    leads: leads.map((r) => ({ id: r.id, name: r.fields[L.name] || '', stage: sel(r.fields[L.stage]), lastReply: String(r.fields[L.lastReply] || '').slice(0, 160), lastReplyAt: r.fields[L.lastReplyAt] || '' }))
+      .sort((a, b) => String(b.lastReplyAt).localeCompare(String(a.lastReplyAt))),
+  } });
+}
 async function acceptFields(f, skip) {
   const today = ctToday();
   const plId = ids(f[PO.floorPlan])[0];
@@ -1440,6 +1460,7 @@ export default async (req) => {
     if (path === 'deals/props') return await dealProps(new URL(req.url).searchParams.get('q'));
     if (path.startsWith('deals/prop/')) { const pid = path.split('/')[2]; if (!REC.test(pid)) return json({ error: 'bad id' }, 400); return await dealProp(pid); }
     if (path === 'deals' && req.method === 'POST') return await dealCreate(req);
+    if (path.startsWith('posts/code/')) return await postByCode(decodeURIComponent(path.split('/')[2] || ''));
     if (path === 'posts/drawings') return await drawings();
     if (path === 'posts/winners') return await winners();
     if (path === 'posts/new/props') return await newPostProps(new URL(req.url).searchParams.get('q'));
