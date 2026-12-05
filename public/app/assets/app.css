@@ -87,3 +87,7 @@ textarea{min-height:96px}
 .tab.on{color:var(--brass);font-weight:600}
 .tab.on:before{content:'';position:absolute;top:-7px;width:28px;height:3px;border-radius:2px;background:var(--brass)}
 .tab .bd{position:absolute;top:0;left:calc(50% + 6px);background:var(--brass);color:var(--bg);font-size:10px;font-weight:700;border-radius:999px;padding:0 5px;min-width:16px;text-align:center}
+.alerts{display:flex;align-items:center;gap:12px;margin-top:12px}
+.alerts>div{flex:1;min-width:0}
+.alerts b{display:block;font-size:14px;font-weight:500}
+.alerts small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
