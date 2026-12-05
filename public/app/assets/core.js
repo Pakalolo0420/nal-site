@@ -84,6 +84,33 @@ function TextCard(props) {
   </div>`;
 }
 
+// Lead search notes ("Budget: … Beds: … Areas: …") as labeled rows instead of one long paragraph.
+const NOTE_LABELS = ['Budget', 'Beds', 'Bedrooms', 'Baths', 'Move-in', 'Move in', 'Timeline', 'Areas', 'Occupants', 'Pets', 'Must haves', 'Must-haves', 'Nice to haves', 'Nice-to-haves', 'Deal breakers', 'Dealbreakers', 'Parking', 'Work', 'Employer', 'Commute', 'Credit', 'Income', 'Lease', 'Notes'];
+const NOTE_SHORT = ['Budget', 'Beds', 'Bedrooms', 'Move-in', 'Move in', 'Areas'];
+function parseNotes(text) {
+  const t = String(text || '').trim(); if (!t) return [];
+  const re = new RegExp('(^|[\\s.;])(' + NOTE_LABELS.map((x) => x.replace(/[-]/g, '\\-')).join('|') + '):\\s*', 'gi');
+  const hits = []; let m;
+  while ((m = re.exec(t))) hits.push({ label: m[2], start: m.index + m[1].length, body: re.lastIndex });
+  if (!hits.length) return [{ label: '', value: t }];
+  const rows = []; if (hits[0].start > 0) rows.push({ label: '', value: t.slice(0, hits[0].start).trim() });
+  hits.forEach((h, i) => { const v = t.slice(h.body, i + 1 < hits.length ? hits[i + 1].start : t.length).trim().replace(/[;,]\s*$/, ''); if (v) rows.push({ label: h.label.replace(/^./, (c) => c.toUpperCase()), value: v }); });
+  return rows;
+}
+function noteValue(r) {
+  if (/^budget$/i.test(r.label) && /^\$?\d[\d,]*$/.test(r.value)) return '$' + Number(r.value.replace(/[$,]/g, '')).toLocaleString('en-US');
+  if (/haves|breakers/i.test(r.label)) { const parts = r.value.split(/(?<=[.)])\s+(?=[A-Z])/).map((x) => x.trim()).filter(Boolean); if (parts.length > 1) return html`<ul>${parts.map((x) => html`<li>${x}</li>`)}</ul>`; }
+  return r.value;
+}
+function Notes(props) {
+  const [more, setMore] = useState(false);
+  const rows = parseNotes(props.text); if (!rows.length) return null;
+  const shortRows = props.short ? rows.filter((r) => NOTE_SHORT.some((k) => k.toLowerCase() === r.label.toLowerCase())) : rows;
+  const show = props.short && !more && shortRows.length ? shortRows : rows;
+  return html`<div class="notes">${show.map((r) => (r.label ? html`<span class="nk">${r.label}</span><span class="nv">${noteValue(r)}</span>` : html`<span class="nv" style="grid-column:1/-1">${r.value}</span>`))}
+    ${props.short && shortRows.length && rows.length > shortRows.length ? html`<button class="lnk" style="grid-column:1/-1;justify-self:start" onClick=${() => setMore(!more)}>${more ? '▴ Less' : `▸ ${rows.length - shortRows.length} more (must-haves, nice-to-haves…)`}</button>` : null}</div>`;
+}
+
 // ---------- shell ----------
 function Header(props) {
   return html`<header class="hd">
@@ -142,4 +169,4 @@ function Alerts(props) {
   return html`<div class="card alerts"><div><b>Turn on alerts</b><small>A ping when a lead texts back, plus your tours at 9 each morning.</small></div><button class="b p" disabled=${busy} onClick=${on}>${busy ? '…' : 'Turn on'}</button></div>`;
 }
 
-export { AT, Alerts, CLOSED, Chips, DEMO, FIT, FOLLOW, Header, LOST, Link, PAGES, SEARCH_REVIEW_LINK, STAGE_ORDER, Tabs, TextCard, Toast, api, b64u, copyText, ctDate, ctLocalToIso, first, firstName, fmtWhen, go, html, money, prettyDay, priority, pushOK, pushOn, render, setRouter, setSignedOut, shortDay, smsHref, ten, useEffect, useMemo, useRef, useState };
+export { Notes, parseNotes, AT, Alerts, CLOSED, Chips, DEMO, FIT, FOLLOW, Header, LOST, Link, PAGES, SEARCH_REVIEW_LINK, STAGE_ORDER, Tabs, TextCard, Toast, api, b64u, copyText, ctDate, ctLocalToIso, first, firstName, fmtWhen, go, html, money, prettyDay, priority, pushOK, pushOn, render, setRouter, setSignedOut, shortDay, smsHref, ten, useEffect, useMemo, useRef, useState };
