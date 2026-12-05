@@ -82,7 +82,7 @@ textarea{min-height:96px}
 .empty{text-align:center;color:var(--mute);font-size:14px;padding:40px 12px}
 /* bottom tabs */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;background:var(--bar);border-top:1px solid var(--faint);padding:6px 4px calc(8px + env(safe-area-inset-bottom))}
-.tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mute);text-decoration:none;min-height:48px;justify-content:center;position:relative}
+.tab{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--mute);text-decoration:none;min-height:48px;justify-content:center;position:relative}
 .tab .ic{font-size:19px;line-height:1}
 .tab.on{color:var(--brass);font-weight:600}
 .tab.on:before{content:'';position:absolute;top:-7px;width:28px;height:3px;border-radius:2px;background:var(--brass)}
