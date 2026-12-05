@@ -197,7 +197,7 @@ function Todos(props) {
   const none = !d.web && !d.errands.length && !d.flags.length && !d.signups.length && !d.leasing.length && !d.visits.length;
   return html`<main>${err && html`<div class="err">${err}</div>`}
     ${none && html`<div class="empty">Nothing else to do right now.</div>`}
-    ${d.web > 0 && html`<a class="count" href=${d.shoots} target="_blank" rel="noreferrer"><span class="n">${d.web}</span><span class="l"><b>Website photos to approve</b><small>Opens Shoots in Airtable</small></span><span class="ar">›</span></a>`}
+    ${d.web > 0 && html`<${Link} class="count" href=${d.shoots}><span class="n">${d.web}</span><span class="l"><b>Website photos to approve</b><small>Opens Shoots</small></span><span class="ar">›</span></${Link}>`}
     ${d.errands.length > 0 && html`<section class="sec"><h3>Past errands: done? (${d.errands.length})</h3><p class="meta" style="margin:-4px 2px 8px">Didn't happen puts it back to Open so the field scheduler books it again.</p>
       ${d.errands.map((f) => html`<div class="card" style="margin-bottom:8px"><b>${f.name}</b><div class="meta">${f.type} · ${f.when}</div><div class="btns" style="margin-top:8px"><button class="b p" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: true })}>✓ Done</button><button class="b" disabled=${busy} onClick=${() => run({ kind: 'errand', id: f.id, done: false })}>Didn't happen</button></div></div>`)}</section>`}
     ${d.flags.length > 0 && html`<section class="sec"><h3>Marketplace posts to check (${d.flags.length})</h3><p class="meta" style="margin:-4px 2px 8px">The live check couldn't decide these on its own. Pick what's true; the flag clears.</p>
