@@ -179,6 +179,7 @@ function LeadCard(props) {
       ${l.reason && html`<div class="reason">${l.reason}</div>`}
       ${l.lastReply && html`<div class="reply">“${l.lastReply}”<div class="meta">${fmtWhen(l.lastReplyAt)}</div></div>`}
       ${l.searchSummary && html`<${Notes} text=${l.searchSummary} />`}
+      ${l.shortlist && html`<a class="count" style="margin:8px 0" href=${l.shortlist.url} target="_blank" rel="noreferrer"><span class="n">📋</span><span class="l"><b>Shortlist page</b><small>${l.shortlist.count} apartment${l.shortlist.count === 1 ? '' : 's'}${l.shortlist.lists.length > 1 ? ` · ${l.shortlist.lists.length} lists` : ''} · ${l.shortlist.rated ? `${l.shortlist.rated} rated by ${first(l.name)}` : 'not rated yet'}${l.shortlist.asOf ? ` · prices as of ${shortDay(l.shortlist.asOf)}` : ''}</small></span><span class="ar">↗</span></a>`}
       ${l.spark === 'Matches Ready' && html`<${Link} class="pill g" href="/app/searching">📋 SparkAPT list ready · review on Searching ›</${Link}>`}
       ${l.tours.length ? html`<div style="margin:6px 0">${l.tours.map((t) => html`<span class=${'pill ' + (t.status === 'Confirmed' ? 'g' : 'br')}>${t.status === 'Confirmed' ? '✓ ' : ''}${t.community}${t.time ? ' · ' + fmtWhen(t.time) : ''}${t.status && t.status !== 'Confirmed' ? ' · ' + t.status.toLowerCase() : ''}</span>`)}</div>` : null}
       <div class="btns" style="margin-top:10px">
