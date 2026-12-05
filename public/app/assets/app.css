@@ -73,7 +73,7 @@ main{max-width:640px;margin:0 auto;padding:12px 14px}
 .summary{font-size:13px;margin:6px 0;color:rgba(245,240,232,.85)}
 textarea,input[type=text],input[type=date],input[type=time]{width:100%;min-height:44px;border:1px solid rgba(245,240,232,.22);border-radius:12px;padding:10px 12px;background:rgba(245,240,232,.04);font-size:16px}
 textarea{min-height:96px}
-.two{display:flex;gap:8px}.two>*{flex:1}
+.two{display:flex;gap:8px}.two>*{flex:1;min-width:0}
 .err{background:rgba(214,96,96,.14);color:#F0B4B4;border:1px solid rgba(214,96,96,.4);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px}
 .toast{position:fixed;left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));max-width:620px;margin:0 auto;background:var(--cream);color:var(--bg);border-radius:12px;padding:12px 14px;font-size:14px;font-weight:500;z-index:40;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .log{white-space:pre-wrap;font-size:13px;color:rgba(245,240,232,.85);margin-top:6px}
