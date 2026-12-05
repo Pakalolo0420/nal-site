@@ -221,8 +221,55 @@ const QA_SOURCES = ['Facebook Marketplace', 'Craigslist', 'Website', 'Instagram'
 const QA_AREAS = ['Downtown', 'The Gulch', 'SoBro', 'Midtown', 'Music Row', 'West End', 'Germantown', 'North Nashville', 'East Nashville', '12 South', '8th Ave / Wedgewood-Houston', 'Berry Hill', 'Green Hills', 'The Nations', 'Sylvan Park / West Nashville', 'Bellevue', 'MetroCenter', 'Antioch / Cane Ridge', 'Hermitage / Donelson', 'Madison / Rivergate', 'Brentwood', 'Franklin / Cool Springs', 'Mt. Juliet', 'Murfreesboro / Smyrna', 'Hendersonville / Gallatin'];
 const helloText = (name, kind) => { const f = (name || '').trim().split(/\s+/)[0] || 'there'; const base = `Hey ${f}, it's Andres with Nashville Apartment Locator. Great meeting you! This is my number, so save it and text me anytime.`; return kind === 'Hello + search review link' ? `${base} Once you've had a chance to check in on your end, grab a time here and we'll go over and rank your options together: ${SEARCH_REVIEW_LINK}` : base; };
 const NEW_LEAD = { name: '', phone: '', email: '', source: 'Facebook Marketplace', brand: 'Nashville Apartment Locator', stage: 'New', detail: '', welcome: false, hello: 'No text', message: '', edited: false, budget: '', beds: '', areas: [], from: '', by: '', dogs: '', cats: '', employer: '', job: '', notes: '' };
+// ---------- Quick Add: apartment deal ----------
+const DEAL_BEDS = ['Studio', '1 bed', '2 beds', '3 beds'];
+const DEAL_HIGH = ['Pool', 'Rooftop', 'Gym', 'In-unit W/D', 'Garage parking', 'Free parking', 'Pet friendly', 'Dog park', 'Coworking', 'Balcony', 'Skyline views', 'EV charging', 'Package lockers', 'Gated'];
+function parseSpecial(s) {
+  const t = String(s || '').toLowerCase(); const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ten: 10, twelve: 12 };
+  const wk = t.match(/(\d+(\.\d+)?|one|two|three|four|five|six|seven|eight|ten|twelve)\s*(weeks?|wks?)/); const mo = t.match(/(\d+(\.\d+)?|one|two|three|four|five|six)\s*(months?|mos?)\s*(of\s+)?(free|off)/); const off = t.match(/\$\s?([\d,]+)\s*(off|credit|gift|look)/);
+  const num = (x) => (words[x] !== undefined ? words[x] : Number(x));
+  return { months: mo ? String(num(mo[1])) : wk ? String(Math.round((num(wk[1]) / 4) * 100) / 100) : '', off: off ? off[1].replace(/,/g, '') : '' };
+}
+const NEW_DEAL = () => ({ plan: '', headline: '', hood: '', beds: '', baths: '', sqft: '', rent: '', term: '', special: '', months: '', off: '', fees: '', feesCover: '', app: '', admin: '', deposit: '', available: 'Now', description: '', highlights: [], unit: '', privateNotes: '', verified: ctDate(0), status: 'Live', featured: false, usePhotos: true });
+function DealForm(props) {
+  const [q, setQ] = useState(''); const [hits, setHits] = useState([]); const [p, setP] = useState(null); const [v, setV] = useState(NEW_DEAL()); const [more, setMore] = useState(false); const [busy, setBusy] = useState(false);
+  const set = (k, x) => setV((c) => ({ ...c, [k]: x })); const inp = (k, extra) => (e) => set(k, extra === 'num' ? e.target.value.replace(/[^0-9.]/g, '') : e.target.value);
+  useEffect(() => { if (p) return; const t = q.trim(); if (t.length < 2) { setHits([]); return; } const h = setTimeout(() => api('deals/props?q=' + encodeURIComponent(t)).then((x) => setHits(x.props)).catch(() => {}), 250); return () => clearTimeout(h); }, [q, p]);
+  const pick = async (h) => { try { const x = await api('deals/prop/' + h.id); const ps = parseSpecial(x.special); setP(x); setQ(''); setV({ ...NEW_DEAL(), hood: x.areaId, special: x.special, months: ps.months, off: ps.off, highlights: x.pets ? ['Pet friendly'] : [] }); } catch (e) { props.err(e.message); } };
+  if (!p) return html`<div class="card"><label class="meta">Which community?<input type="text" placeholder="Type a community name (private, never shown)" value=${q} onInput=${(e) => setQ(e.target.value)} /></label>
+    <div class="btns" style="margin-top:8px">${hits.map((h) => html`<button class="b" onClick=${() => pick(h)}>${h.name}</button>`)}</div></div>`;
+  const plan = p.plans.find((x) => x.id === v.plan); const areaName = (p.hoods.find((h) => h.id === v.hood) || {}).name || '';
+  const pickPlan = (x) => setV((c) => ({ ...c, plan: x.id, beds: x.beds, baths: x.baths ? String(x.baths) : '', sqft: x.sqft ? String(x.sqft) : '', rent: x.rent || '', usePhotos: x.photos > 0,
+    headline: [areaName, x.beds === 'Studio' ? 'studio' : x.beds || 'apartment', p.special ? 'with a move-in special' : ''].filter(Boolean).join(' ').replace(/^./, (ch) => ch.toUpperCase()) }));
+  const save = async () => { setBusy(true); props.err(''); try { const r = await api('deals', { prop: p.id, ...v }); props.toast(r.said); setP(null); setV(NEW_DEAL()); setMore(false); } catch (e) { props.err(e.message); } setBusy(false); };
+  return html`<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:8px"><div style="min-width:0"><b>${p.name}</b><div class="meta">${[areaName, p.special ? '🎉 ' + p.special : ''].filter(Boolean).join(' · ')}</div></div><button class="b" onClick=${() => { setP(null); setV(NEW_DEAL()); }}>Change</button></div>
+    ${p.plans.length ? html`<p class="meta" style="margin:12px 0 4px">Floor plan (fills beds, size, rent and photos)</p><div style="display:flex;flex-direction:column;gap:6px">${p.plans.map((x) => html`<button class=${'b' + (v.plan === x.id ? ' on' : '')} style="text-align:left;justify-content:flex-start;gap:8px" onClick=${() => pickPlan(x)}>${x.thumb ? html`<img src=${x.thumb} alt="" style="width:36px;height:36px;object-fit:cover;border-radius:6px" />` : null}<span><b>${x.name}</b> <span class="meta">· ${[x.bedsLabel, x.sqft ? Math.round(x.sqft) + ' sf' : '', x.rent ? '$' + Number(x.rent).toLocaleString() : ''].filter(Boolean).join(' · ')} · ${x.photos} 📷</span></span></button>`)}</div>` : null}
+    <label class="meta" style="display:block;margin-top:10px">Headline (no property name)<input type="text" placeholder="e.g. Downtown studio with skyline views" value=${v.headline} onInput=${inp('headline')} /></label>
+    <label class="meta" style="display:block;margin-top:8px">Area<select value=${v.hood} onChange=${inp('hood')}><option value="">Pick an area</option>${p.hoods.map((h) => html`<option value=${h.id}>${h.name}</option>`)}</select></label>
+    <p class="meta" style="margin:10px 0 4px">Bedrooms</p><${Chips} options=${DEAL_BEDS} value=${v.beds} onChange=${(x) => set('beds', x)} />
+    <div class="three" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px"><label class="meta">Base rent<input type="text" inputmode="numeric" value=${v.rent} onInput=${inp('rent', 'num')} /></label><label class="meta">Baths<input type="text" inputmode="decimal" value=${v.baths} onInput=${inp('baths', 'num')} /></label><label class="meta">Sq ft<input type="text" inputmode="numeric" value=${v.sqft} onInput=${inp('sqft', 'num')} /></label></div>
+    <label class="meta" style="display:block;margin-top:8px">Special (short, shown on the badge)<input type="text" placeholder="e.g. 6 weeks free" value=${v.special} onInput=${(e) => { const ps = parseSpecial(e.target.value); setV((c) => ({ ...c, special: e.target.value, months: ps.months, off: ps.off })); }} /></label>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px"><label class="meta">Months free<input type="text" inputmode="decimal" value=${v.months} onInput=${inp('months', 'num')} /></label><label class="meta">Dollars off<input type="text" inputmode="numeric" value=${v.off} onInput=${inp('off', 'num')} /></label><label class="meta">Available<input type="text" value=${v.available} onInput=${inp('available')} /></label></div>
+    <div class="two" style="margin-top:8px"><label class="meta">Unit # (private)<input type="text" value=${v.unit} onInput=${inp('unit')} /></label><label class="meta">Verified on<input type="date" value=${v.verified} onInput=${inp('verified')} /></label></div>
+    ${plan && plan.photos > 0 ? html`<div style="margin-top:10px"><button class=${'b' + (v.usePhotos ? ' on' : '')} onClick=${() => set('usePhotos', !v.usePhotos)}>${v.usePhotos ? `✓ Use the plan's ${Math.min(10, plan.photos)} photos` : 'No photos (add later)'}</button><p class="meta">Your own photos only, first is the cover. No signs or logos.</p></div>` : null}
+    <button class="lnk" style="margin-top:10px" onClick=${() => setMore(!more)}>${more ? '▾ Hide' : '▸ Add'} fees, description, highlights and private notes</button>
+    ${more && html`<div>
+      <div class="two" style="margin-top:8px"><label class="meta">Lease length (months, blank = 12)<input type="text" inputmode="numeric" value=${v.term} onInput=${inp('term', 'num')} /></label><label class="meta">Required monthly fees<input type="text" inputmode="numeric" value=${v.fees} onInput=${inp('fees', 'num')} /></label></div>
+      <div class="two" style="margin-top:8px"><label class="meta">What the fees cover<input type="text" value=${v.feesCover} onInput=${inp('feesCover')} /></label><label class="meta">Deposit<input type="text" placeholder="$300 with approved credit" value=${v.deposit} onInput=${inp('deposit')} /></label></div>
+      <div class="two" style="margin-top:8px"><label class="meta">Application fee<input type="text" inputmode="numeric" value=${v.app} onInput=${inp('app', 'num')} /></label><label class="meta">Admin fee<input type="text" inputmode="numeric" value=${v.admin} onInput=${inp('admin', 'num')} /></label></div>
+      <label class="meta" style="display:block;margin-top:8px">Description (2–3 sentences, no property name)<textarea value=${v.description} onInput=${inp('description')}></textarea></label>
+      <p class="meta" style="margin:10px 0 4px">Highlights</p><${Chips} multi options=${DEAL_HIGH} value=${v.highlights} onChange=${(x) => set('highlights', x)} />
+      <label class="meta" style="display:block;margin-top:8px">Leasing contact / notes (private)<textarea value=${v.privateNotes} onInput=${inp('privateNotes')}></textarea></label>
+    </div>`}
+    <p class="meta" style="margin:10px 0 4px">Status</p><${Chips} options=${['Live', 'Draft']} value=${v.status} onChange=${(x) => set('status', x)} />
+    <div class="btns" style="margin-top:8px"><button class=${'b' + (v.featured ? ' on' : '')} onClick=${() => set('featured', !v.featured)}>${v.featured ? '✓ ' : ''}Feature this deal</button></div>
+    <div class="btns" style="margin-top:10px"><button class="b p" disabled=${busy} onClick=${save}>${v.status === 'Live' ? 'Add deal and post it' : 'Save as draft'}</button></div>
+    <p class="meta">Live deals show on /nashville-apartment-deals for 14 days from Verified on. Property name, address, unit and notes stay private.</p>
+  </div>`;
+}
 function QuickAdd(props) {
-  const [tab, setTab] = useState(new URLSearchParams(location.search).get('t') === 'tour' ? 'tour' : 'lead');
+  const [tab, setTab] = useState(['tour', 'deal'].includes(new URLSearchParams(location.search).get('t')) ? new URLSearchParams(location.search).get('t') : 'lead');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [last, setLast] = useState(null);
   const [l, setL] = useState(NEW_LEAD); const [more, setMore] = useState(false);
   const set = (k) => (e) => setL({ ...l, [k]: e.target.value });
@@ -237,9 +284,10 @@ function QuickAdd(props) {
   const addTour = async () => { setBusy(true); setErr(''); try { const r = await api('quickadd/tour', { leadId: t.leadId, units: t.units, propId: t.propId, name: t.name, other: t.other, iso: t.day && t.time ? ctLocalToIso(t.day, t.time) : '', backup: t.backup, type: t.type, notes: t.notes, email: t.email }); props.toast(r.said); setT({ ...NEW_T, leadId: t.leadId, leadName: t.leadName }); } catch (e) { setErr(e.message); } setBusy(false); };
   const vis = (g) => all ? g.items : g.items.filter((u) => !['Skipped', 'Not for me'].includes(u.status));
   return html`<main>
-    <div class="seg"><button class=${tab === 'lead' ? 'on' : ''} onClick=${() => setTab('lead')}>Lead</button><button class=${tab === 'tour' ? 'on' : ''} onClick=${() => setTab('tour')}>Tour</button><a class="b" style="flex:1" href=${AT + PAGES.quickAdd} target="_blank" rel="noreferrer">Deal ↗</a></div>
+    <div class="seg"><button class=${tab === 'lead' ? 'on' : ''} onClick=${() => setTab('lead')}>Lead</button><button class=${tab === 'tour' ? 'on' : ''} onClick=${() => setTab('tour')}>Tour</button><button class=${tab === 'deal' ? 'on' : ''} onClick=${() => setTab('deal')}>Deal</button></div>
     ${err && html`<div class="err">${err}</div>`}
     ${last && html`<div class="card" style="margin-bottom:10px"><span class="meta">Added </span><${Link} class="lnk" href=${'/app/leads/' + last.id}>${last.name} ›</${Link}> <button class="lnk" onClick=${() => setTab('tour')}>Add a tour for them</button></div>`}
+    ${tab === 'deal' && html`<${DealForm} toast=${props.toast} err=${setErr} />`}
     ${tab === 'lead' && html`<div class="card">
       <input type="text" placeholder="Name" value=${l.name} onInput=${set('name')} />
       <div class="two" style="margin-top:8px"><input type="text" inputmode="tel" placeholder="Phone" value=${l.phone} onInput=${set('phone')} /><input type="email" placeholder="Email" value=${l.email} onInput=${set('email')} /></div>
